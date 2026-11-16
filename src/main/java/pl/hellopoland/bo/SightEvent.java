@@ -67,7 +67,6 @@ public class SightEvent extends ModelSuperclass implements Located, Imaged, Tran
   private Sight sight;
   @ManyToOne(fetch = FetchType.LAZY)
   private Partner partner;
-  @NotNull
   private Long hptId;
   private boolean active = true;
   private boolean published;

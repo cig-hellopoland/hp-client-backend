@@ -1,6 +1,7 @@
 package pl.hellopoland.service.timer;
 
 import pl.hellopoland.bo.Order;
+import pl.hellopoland.bo.TicketProvider;
 import pl.hellopoland.service.OrderService;
 import pl.hellopoland.service.ServiceSuperclass;
 
@@ -26,8 +27,10 @@ public class OrderCancelScheduler extends ServiceSuperclass {
     Calendar cal = Calendar.getInstance();
     cal.add(Calendar.MINUTE, -30);
     List<Order> ordersToCancel =
-        em.createQuery("from Order where status=:status and date<:date", Order.class)
+        em.createQuery("from Order where status=:status and date<:date"
+                + " and (ticketProviderCode is null or ticketProviderCode = :provider)", Order.class)
             .setParameter("status", Order.Status.NEW).setParameter("date", cal.getTime())
+            .setParameter("provider", TicketProvider.HELLOTICKET)
             .getResultList();
     logger.log(Logger.Level.INFO, "Found " + ordersToCancel.size() + " orders to cancel");
     ordersToCancel.forEach(o -> {

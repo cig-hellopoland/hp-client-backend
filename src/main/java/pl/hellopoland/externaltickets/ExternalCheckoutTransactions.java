@@ -1,0 +1,286 @@
+package pl.hellopoland.externaltickets;
+
+import jakarta.ejb.Stateless;
+import jakarta.inject.Inject;
+import jakarta.persistence.LockModeType;
+import pl.hellopoland.bo.Order;
+import pl.hellopoland.bo.OrderDateEntry;
+import pl.hellopoland.bo.OrderDetails;
+import pl.hellopoland.bo.OrderEntry;
+import pl.hellopoland.bo.OrderSightEntry;
+import pl.hellopoland.bo.SightEvent;
+import pl.hellopoland.exception.conflict.ConflictingException;
+import pl.hellopoland.exception.notfound.ResourceNotFoundException;
+import pl.hellopoland.service.ServiceSuperclass;
+import pl.hellopoland.tpay.dto.TransactionCreated;
+
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+import static pl.hellopoland.externaltickets.ExternalCheckout.State;
+
+@Stateless
+public class ExternalCheckoutTransactions extends ServiceSuperclass {
+  static final Duration WORK_LEASE = Duration.ofMinutes(2);
+  private static final Duration POLL_DELAY = Duration.ofSeconds(10);
+  private static final List<State> WORK = List.of(State.QUOTE, State.RESERVE,
+      State.WAITING_RESERVATION, State.OPEN_PAYMENT, State.AWAITING_PAYMENT,
+      State.PAID, State.WAITING_TICKETS, State.FETCH_TICKETS);
+
+  @Inject
+  ExternalTicketAdapters adapters;
+
+  public CheckoutView start(ExternalCheckoutRequest request) {
+    if (!validRequest(request)) {
+      throw new ConflictingException("Wybierz bilet i podaj poprawne dane kupującego.");
+    }
+    var user = getLoggedUser();
+    var previous = em.createQuery("from ExternalCheckout where requestKey = :key", ExternalCheckout.class)
+        .setParameter("key", request.requestKey).getResultList().stream().findFirst();
+    if (previous.isPresent()) {
+      var checkout = previous.get();
+      var order = em.find(Order.class, checkout.orderId);
+      if (!checkout.optionId.equals(request.ticketRef) || checkout.quantity != request.quantity
+          || checkout.retailTotalMinor != (long) request.priceMinor * request.quantity
+          || !Objects.equals(order.getDetails().getEmail(), request.details.getEmail())
+          || !Objects.equals(order.getUser() == null ? null : order.getUser().getId(),
+              user == null ? null : user.getId())) {
+        throw new ConflictingException("Ten identyfikator zakupu jest już używany.");
+      }
+      return view(order, checkout);
+    }
+
+    var option = em.find(ExternalTicketOption.class, request.ticketRef);
+    if (option == null || !option.enabled || option.retailPriceMinor != request.priceMinor
+        || !option.selection.entryAt.isAfter(Instant.now())) {
+      throw new ConflictingException("Cena lub dostępność biletu uległa zmianie.");
+    }
+    var offer = em.find(SightEvent.class, option.offerId, LockModeType.PESSIMISTIC_READ);
+    if (offer == null || !offer.isAccessible() || !offer.isAvailable()
+        || !option.selection.providerCode.equals(offer.getTicketProviderCode())
+        || adapters.find(option.selection.providerCode)
+            .filter(adapter -> adapter.canSell(option.selection.environment)).isEmpty()) {
+      throw new ConflictingException("Wybrana oferta jest niedostępna w sprzedaży.");
+    }
+    long total = (long) option.retailPriceMinor * request.quantity;
+    if (total <= 0 || total > Integer.MAX_VALUE) {
+      throw new ConflictingException("Nieprawidłowa kwota zamówienia.");
+    }
+
+    var order = new Order();
+    order.setUser(user);
+    request.details.setUserLogged(user != null);
+    request.details.setPlatform(OrderDetails.Platform.WEB);
+    order.setDetails(request.details);
+    order.setTicketProviderCode(option.selection.providerCode);
+    em.persist(order);
+
+    var offerEntry = new OrderSightEntry();
+    offerEntry.setOrder(order);
+    offerEntry.setSightEvent(offer);
+    offerEntry.setAgreements(new ArrayList<>(offer.getAgreements()));
+    em.persist(offerEntry);
+
+    var dateEntry = new OrderDateEntry();
+    dateEntry.setSightEntry(offerEntry);
+    dateEntry.setDate(Date.from(option.selection.entryAt));
+    em.persist(dateEntry);
+
+    var orderEntry = new OrderEntry();
+    orderEntry.setDateEntry(dateEntry);
+    orderEntry.setQuantity(request.quantity);
+    orderEntry.setName(option.ticketName);
+    orderEntry.setUnitPrice(option.retailPriceMinor);
+    em.persist(orderEntry);
+
+    var checkout = new ExternalCheckout();
+    checkout.orderId = order.getId();
+    checkout.orderEntryId = orderEntry.getId();
+    checkout.requestKey = request.requestKey;
+    checkout.optionId = option.id;
+    checkout.selection = option.selection.copy();
+    checkout.quantity = request.quantity;
+    checkout.retailTotalMinor = (int) total;
+    checkout.state = State.QUOTE;
+    checkout.updatedAt = Instant.now();
+    checkout.nextCheckAt = checkout.updatedAt;
+    em.persist(checkout);
+    em.flush();
+    return view(order, checkout);
+  }
+
+  public CheckoutView status(String hash) {
+    var order = em.createQuery("from Order where hash = :hash", Order.class)
+        .setParameter("hash", hash).getResultList().stream().findFirst().orElse(null);
+    var checkout = order == null ? null : em.find(ExternalCheckout.class, order.getId());
+    if (checkout == null) {
+      throw new ResourceNotFoundException();
+    }
+    return view(order, checkout);
+  }
+
+  public List<Long> dueOrders() {
+    return em.createQuery("""
+        select c.orderId from ExternalCheckout c
+        where c.state in :work and c.nextCheckAt <= :now
+        order by c.nextCheckAt, c.orderId
+        """, Long.class).setParameter("work", WORK).setParameter("now", Instant.now())
+        .setMaxResults(20).getResultList();
+  }
+
+  public ExternalCheckout claim(long orderId) {
+    var order = em.find(Order.class, orderId, LockModeType.PESSIMISTIC_WRITE);
+    var checkout = em.find(ExternalCheckout.class, orderId, LockModeType.PESSIMISTIC_WRITE);
+    Instant now = Instant.now();
+    if (order == null || checkout == null || !WORK.contains(checkout.state)
+        || checkout.nextCheckAt.isAfter(now)) {
+      return null;
+    }
+    if (checkout.processing) {
+      finish(order, checkout, State.REVIEW, now);
+      return null;
+    }
+    checkout.processing = true;
+    checkout.nextCheckAt = now.plus(WORK_LEASE);
+    return checkout;
+  }
+
+  public void complete(ExternalCheckout work, State next, BigDecimal cost, String reference,
+      Instant expires, TransactionCreated payment, List<ExternalTicketAdapter.IssuedTicket> tickets) {
+    var order = em.find(Order.class, work.orderId, LockModeType.PESSIMISTIC_WRITE);
+    var current = em.find(ExternalCheckout.class, work.orderId, LockModeType.PESSIMISTIC_WRITE);
+    if (current == null || current.state != work.state || !current.processing) {
+      return;
+    }
+    if (cost != null) current.providerTotal = cost;
+    if (reference != null) current.providerOrderRef = reference;
+    if (expires != null) current.reservationExpiresAt = expires;
+    if (payment != null) {
+      order.setTPayPaymentId(payment.transactionId);
+      order.setTPayPaymentStatement(payment.title);
+      order.setTPayPaymentUrl(payment.transactionPaymentUrl);
+    }
+    if (next == State.ISSUED) {
+      registerTickets(current, tickets);
+    }
+    finish(order, current, next, Instant.now());
+  }
+
+  public boolean paymentNotification(Order order, boolean success, Map<String, String> callback) {
+    var checkout = em.find(ExternalCheckout.class, order.getId(), LockModeType.PESSIMISTIC_WRITE);
+    if (checkout == null || !order.getTicketProviderCode().equals(checkout.selection.providerCode)) {
+      return false;
+    }
+    Instant now = Instant.now();
+    if (!success) {
+      finish(order, checkout, State.REVIEW, now);
+      return true;
+    }
+    // The signed target amount and paid amount must both match the order.
+    String currency = callback.get("tr_currency");
+    Integer amount = minorAmount(callback.get("tr_amount"));
+    Integer paid = minorAmount(callback.get("tr_paid"));
+    if (amount == null || paid == null || (currency != null && !"PLN".equals(currency))) {
+      return false;
+    }
+    if (checkout.paidAt != null) {
+      return true;
+    }
+    checkout.paidAt = now;
+    checkout.paidMinor = paid;
+    if (amount != checkout.retailTotalMinor || paid != checkout.retailTotalMinor
+        || checkout.state != State.AWAITING_PAYMENT || checkout.reservationExpiresAt == null
+        || !checkout.reservationExpiresAt.isAfter(now)) {
+      finish(order, checkout, State.REVIEW, now);
+    } else {
+      finish(order, checkout, State.PAID, now);
+    }
+    return true;
+  }
+
+  private void registerTickets(ExternalCheckout current, List<ExternalTicketAdapter.IssuedTicket> tickets) {
+    if (tickets == null || tickets.size() != current.quantity) {
+      throw new IllegalArgumentException("Provider returned an unexpected number of tickets");
+    }
+    var refs = new HashSet<String>();
+    var codes = new HashSet<String>();
+    for (var item : tickets) {
+      if (item.reference() == null || item.reference().isBlank() || item.reference().length() > 255
+          || item.accessCode() == null || item.accessCode().isBlank() || item.accessCode().length() > 255
+          || !refs.add(item.reference()) || !codes.add(item.accessCode())) {
+        throw new IllegalArgumentException("Invalid or duplicate issued ticket");
+      }
+    }
+    for (var item : tickets) {
+      var ticket = new ExternalIssuedTicket();
+      ticket.providerCode = current.selection.providerCode;
+      ticket.environment = current.selection.environment;
+      ticket.ticketRef = item.reference();
+      ticket.orderId = current.orderId;
+      ticket.accessCode = item.accessCode();
+      em.persist(ticket);
+    }
+    // The existing customer ticket view reads this projection.
+    em.find(OrderEntry.class, current.orderEntryId)
+        .setNumbers(new ArrayList<>(tickets.stream().map(ExternalTicketAdapter.IssuedTicket::accessCode).toList()));
+  }
+
+  private void finish(Order order, ExternalCheckout checkout, State next, Instant now) {
+    if (next != checkout.state) {
+      checkout.updatedAt = now;
+    }
+    checkout.state = next;
+    checkout.processing = false;
+    checkout.nextCheckAt = switch (next) {
+      case AWAITING_PAYMENT -> checkout.reservationExpiresAt;
+      case WAITING_RESERVATION, WAITING_TICKETS -> now.plus(POLL_DELAY);
+      default -> now;
+    };
+    switch (next) {
+      case ISSUED -> order.setStatus(Order.Status.CONFIRMED);
+      case REVIEW -> order.setStatus(Order.Status.PROBLEM);
+      case REJECTED, EXPIRED -> order.setStatus(Order.Status.CANCELLED);
+      default -> { }
+    }
+  }
+
+  static Integer minorAmount(String value) {
+    try {
+      if (value == null || !value.matches("[0-9]{1,10}(\\.[0-9]{1,2})?")) {
+        return null;
+      }
+      return new BigDecimal(value).movePointRight(2).intValueExact();
+    } catch (ArithmeticException exception) {
+      return null;
+    }
+  }
+
+  private boolean validRequest(ExternalCheckoutRequest request) {
+    return request != null && request.ticketRef != null && request.requestKey != null
+        && request.acceptsTerms
+        && request.quantity > 0 && request.quantity <= 20 && request.priceMinor > 0
+        && request.details != null && validPart(request.details.getEmail())
+        && request.details.getEmail().matches("[^\\s@]+@[^\\s@]+")
+        && validPart(request.details.getFirstName()) && validPart(request.details.getLastName());
+  }
+
+  private boolean validPart(String value) {
+    return value != null && !value.isBlank() && value.length() <= 255;
+  }
+
+  private CheckoutView view(Order order, ExternalCheckout checkout) {
+    String url = checkout.state == State.AWAITING_PAYMENT
+        && checkout.reservationExpiresAt != null && checkout.reservationExpiresAt.isAfter(Instant.now())
+        ? order.getTPayPaymentUrl() : null;
+    return new CheckoutView(order.getHash(), checkout.state.name(), url);
+  }
+
+  public record CheckoutView(String orderHash, String checkoutStatus, String redirectUrl) {}
+}

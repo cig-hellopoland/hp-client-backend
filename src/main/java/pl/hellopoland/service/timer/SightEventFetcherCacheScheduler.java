@@ -30,7 +30,8 @@ public class SightEventFetcherCacheScheduler {
 
   // @Schedule(minute = "*/2", hour = "*", persistent = false)
   private void populateCache() {
-    partnerService.getAll().forEach(partner -> {
+    partnerService.getAll().stream().filter(partner -> partner.getHptId() != null
+        && partner.getHptToken() != null && !partner.getHptToken().isBlank()).forEach(partner -> {
       var tpds = hptClient.getTicketPoolDefinitions(partner.getHptToken(), null);
       cache.put(partner.getId(), tpds);
     });

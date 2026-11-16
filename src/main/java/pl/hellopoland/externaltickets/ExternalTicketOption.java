@@ -1,0 +1,26 @@
+package pl.hellopoland.externaltickets;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Embedded;
+import jakarta.persistence.Entity;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+
+import java.util.UUID;
+
+@Entity
+@Table(name = "external_ticket_option")
+public class ExternalTicketOption {
+  @Id
+  UUID id;
+  @Column(name = "offer_id", nullable = false)
+  Long offerId;
+  @Embedded
+  ExternalTicketSelection selection;
+  @Column(name = "ticket_name", nullable = false)
+  String ticketName;
+  @Column(name = "retail_price_minor", nullable = false)
+  int retailPriceMinor;
+  @Column(nullable = false)
+  boolean enabled;
+}

@@ -6,6 +6,8 @@ import jakarta.json.Json;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import pl.hellopoland.externaltickets.ExternalCheckoutRequest;
+import pl.hellopoland.externaltickets.ExternalCheckoutTransactions;
 import pl.hellopoland.rest.dto.OrderIRO;
 import pl.hellopoland.service.api.market.OrderServiceMarketAPI;
 
@@ -17,6 +19,8 @@ public class MarketOrderRestService {
 
   @Inject
   OrderServiceMarketAPI service;
+  @Inject
+  ExternalCheckoutTransactions externalCheckout;
 
   @POST
   public RedirectUrl create(OrderIRO iro) {
@@ -25,6 +29,18 @@ public class MarketOrderRestService {
   }
 
   public record RedirectUrl(String redirectUrl) {}
+
+  @POST
+  @Path("/external")
+  public Response createExternal(ExternalCheckoutRequest request) {
+    return Response.accepted(externalCheckout.start(request)).header("Cache-Control", "no-store").build();
+  }
+
+  @GET
+  @Path("/external/{hash}")
+  public Response externalStatus(@PathParam("hash") String hash) {
+    return Response.ok(externalCheckout.status(hash)).header("Cache-Control", "no-store").build();
+  }
 
   @GET
   @Path("/status/{hash}")

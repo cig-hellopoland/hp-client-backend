@@ -66,6 +66,33 @@ public class BiledoCatalogClient {
     return Json.createObjectBuilder().add("items", items).build();
   }
 
+  boolean configuredFor(String environment) {
+    try {
+      Config.fromEnvironment();
+      return environment.equals(System.getenv("BILEDO_ENVIRONMENT"));
+    } catch (CatalogUnavailable exception) {
+      return false;
+    }
+  }
+
+  JsonValue read(String path) {
+    return get(path).body();
+  }
+
+  JsonValue write(String method, String path, JsonObject body) {
+    Config config = Config.fromEnvironment();
+    AccessToken token = accessToken(config);
+    var payload = body == null ? HttpRequest.BodyPublishers.noBody()
+        : HttpRequest.BodyPublishers.ofString(body.toString());
+    HttpResponse<String> response = send(request(config, path)
+        .header("Authorization", "Bearer " + token.value())
+        .header("Content-Type", "application/json").method(method, payload));
+    if (response.statusCode() < 200 || response.statusCode() >= 300) {
+      throw upstreamError("Order request", response.statusCode());
+    }
+    return response.body().isBlank() ? JsonValue.NULL : json(response);
+  }
+
   private JsonObject page(String path, int number, String... fields) {
     String separator = path.contains("?") ? "&" : "?";
     CatalogResponse response = get(path + separator + "limit=" + PAGE_SIZE + "&pageno=" + number);

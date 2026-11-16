@@ -3,6 +3,7 @@ package pl.hellopoland.service;
 import org.apache.commons.lang3.tuple.ImmutablePair;
 import org.apache.commons.lang3.tuple.Pair;
 import pl.hellopoland.bo.*;
+import pl.hellopoland.externaltickets.ExternalOfferOptions;
 import pl.hellopoland.config.SightEventPagedCollectionConfig;
 import pl.hellopoland.dto.*;
 import pl.hellopoland.enums.LanguageVersion;
@@ -32,6 +33,8 @@ import static java.util.stream.Collectors.*;
 @LocalBean
 @Stateless
 public class SightEventService extends ServiceSuperclass {
+  @Inject
+  ExternalOfferOptions externalOptions;
 
   private static final int SIGHT_EVENT_DESCRIPTION_MAX_LENGTH = 2500;
   private static final int SIGHT_EVENT_DIRECTIONS_MAX_LENGTH = 1000;
@@ -97,10 +100,11 @@ public class SightEventService extends ServiceSuperclass {
         });
     }
 
-  public List<Long> getAllActiveAndPublishedAndNotBlocked() {
+  public List<Long> getAvailableHelloTicketCandidateIds() {
     return em.createQuery(
-        "select hptId from SightEvent where active is true and published is true and blocked is false",
-        Long.class).getResultList();
+        "select distinct hptId from SightEvent where active is true and published is true"
+            + " and blocked is false and hptId is not null and ticketProviderCode = :provider",
+        Long.class).setParameter("provider", TicketProvider.HELLOTICKET).getResultList();
   }
 
   public PagedEntityCollection<SightEvent> getList(SightEventPagedCollectionConfig config) {
@@ -145,16 +149,43 @@ public class SightEventService extends ServiceSuperclass {
       }
 
       if (config.getDateFrom() != null || config.getDateTo() != null) {
-          HelloTicket hptClient = new HelloTicket(getPortal("Hello Ticket Cloud").getUrl());
-          var inRange = hptClient.getSightEventsInDateRange(new ArrayList<>(sightEvents),
-                  config.getDateFrom(), config.getDateTo());
-          if (inRange != null) {
-              sightEvents = inRange;
-          }
+          sightEvents = getSellableOffersInDateRange(sightEvents, config.getDateFrom(), config.getDateTo());
       }
 
       sightEvents.sort(sightEventPromotionComparator().thenComparing(sightEventNamesComparator()));
     return new PagedEntityCollection<>(sightEvents, config);
+  }
+
+  public List<SightEvent> getSellableOffersInDateRange(
+      Collection<SightEvent> offers, Date from, Date to) {
+    var result = new ArrayList<SightEvent>();
+    var helloTicket = offers.stream().filter(this::belongsToHelloTicket).toList();
+    if (!helloTicket.isEmpty()) {
+      var client = new HelloTicket(getPortal("Hello Ticket Cloud").getUrl());
+      var dates = client.getSightEventsInDateRange(helloTicket, from, to);
+      result.addAll(dates == null ? helloTicket : dates);
+    }
+
+    var external = offers.stream().filter(offer -> offer.getTicketProviderCode() != null
+        && !TicketProvider.HELLOTICKET.equals(offer.getTicketProviderCode())
+        && offer.isAccessible() && offer.isAvailable()).toList();
+    if (!external.isEmpty()) {
+      var zone = java.time.ZoneId.of("Europe/Warsaw");
+      var now = java.time.Instant.now();
+      var start = from == null || from.toInstant().isBefore(now) ? now : from.toInstant();
+      var end = to == null ? java.time.Instant.parse("9999-12-31T00:00:00Z")
+          : to.toInstant().atZone(zone).toLocalDate().plusDays(1).atStartOfDay(zone).toInstant();
+      var prices = externalOptions.minimumPrices(external.stream().map(SightEvent::getId).toList(), start, end);
+      external.forEach(offer -> {
+        Integer price = prices.get(offer.getId());
+        if (price != null) {
+          offer.setMinPrice(price);
+          offer.setMinDiscountPrice(null);
+          result.add(offer);
+        }
+      });
+    }
+    return result;
   }
 
   private Comparator<SightEvent> sightEventPromotionComparator() {
@@ -333,9 +364,12 @@ public class SightEventService extends ServiceSuperclass {
     }
     if (bo.getDefaultLanguage().equals(language)) {
       Partner partner = getOwningPartner(bo);
-      validatePublishedSightEventHasNormalTicket(dto, partner, bo.getHptId(), bo.isPublished());
+      boolean helloTicketOffer = belongsToHelloTicket(bo);
+      if (helloTicketOffer) {
+        validatePublishedSightEventHasNormalTicket(dto, partner, bo.getHptId(), bo.isPublished());
+      }
       fetchImagesOriginalById(dto);
-      if (bo.getPortal().getType() == Portal.Type.HELLOTICKET_CLOUD_1) {
+      if (helloTicketOffer) {
         Portal hpt = getPortal("Hello Ticket Cloud");
         HelloTicket helloTicket = createHelloTicket(hpt);
         dto.id = bo.getHptId();
@@ -362,6 +396,9 @@ public class SightEventService extends ServiceSuperclass {
         dto.pdfAttachment = pdf;
       }
       DtoMapper.copy(dto, bo);
+      if (!helloTicketOffer) {
+        bo.setHptId(null);
+      }
         enrichLocation(bo.getLocation());
       alignPartnerWithSight(bo);
       oHoursService.remove(bo.getOpeningHours());
@@ -498,6 +535,8 @@ public class SightEventService extends ServiceSuperclass {
     if (hasAnyHptCloudEvent(bos)) {
 
       var partnersToSightEventsWithHptId = groupDtosWithHptIdByPartner(bos, dtos);
+      var helloTicketIds = bos.stream().filter(this::belongsToHelloTicket)
+          .map(SightEvent::getId).collect(toSet());
 
       for (var partnerToSightEventsWithHptId : partnersToSightEventsWithHptId.entrySet()) {
         HptTpdsDownloadConfigurator configurator = new HptTpdsDownloadConfigurator();
@@ -520,6 +559,9 @@ public class SightEventService extends ServiceSuperclass {
       }
 
       for (var sightEventDto : dtos) {
+        if (!helloTicketIds.contains(sightEventDto.id)) {
+          continue;
+        }
         sightEventDto.minPrice = null;
         sightEventDto.minDiscountPrice = null;
         Optional<TicketDefinitionDTO> cheapestOpt = findCheapest(sightEventDto);
@@ -686,15 +728,21 @@ public class SightEventService extends ServiceSuperclass {
   }
 
   private boolean hasAnyHptCloudEvent(Collection<SightEvent> bos) {
-    return bos.stream()
-        .anyMatch(se -> se.getPortal().getType().equals(Portal.Type.HELLOTICKET_CLOUD_1));
+    return bos.stream().anyMatch(this::belongsToHelloTicket);
+  }
+
+  private boolean belongsToHelloTicket(SightEvent offer) {
+    if (offer.getTicketProviderCode() != null) {
+      return TicketProvider.HELLOTICKET.equals(offer.getTicketProviderCode());
+    }
+    return offer.getPortal() != null && offer.getPortal().getType() == Portal.Type.HELLOTICKET_CLOUD_1;
   }
 
   private List<Triplet<Long, SightEvent, SightEventDTO>> pairBosWithDtosByHptId(
       Collection<SightEvent> bos,
       List<SightEventDTO> dtos) {
     var grouped = new ArrayList<Triplet<Long, SightEvent, SightEventDTO>>();
-    bos.forEach(bo -> {
+    bos.stream().filter(this::belongsToHelloTicket).forEach(bo -> {
       for (var dto : dtos) {
         if (bo.getId().equals(dto.id)) {
           grouped.add(new Triplet<>(bo.getHptId(), bo, dto));
@@ -710,7 +758,7 @@ public class SightEventService extends ServiceSuperclass {
       Date toDate) {
     AvailableTicketNumberAssociationDTO associationDTO = new AvailableTicketNumberAssociationDTO();
     SightEvent sightEvent = get(sightEventId);
-    if (sightEvent.isAccessible()) {
+    if (sightEvent.isAccessible() && belongsToHelloTicket(sightEvent)) {
       HelloTicket hpt = new HelloTicket(getPortal("Hello Ticket Cloud").getUrl());
       associationDTO =
           hpt.checkAvailabilityOfTicketsForSightEvent(sightEvent, fromDate, toDate);
@@ -833,6 +881,9 @@ public class SightEventService extends ServiceSuperclass {
 
   public void stopSale(Long sightId, Long ticketPoolDefId, Date date) {
     var bo = getForLoggedUser(sightId);
+    if (!belongsToHelloTicket(bo) || bo.getPortal() == null) {
+      throw new ConflictingException("Pulą zarządza dostawca zewnętrzny.");
+    }
     Partner partner = getLoggedPartner();
     HelloTicket ht = new HelloTicket(bo.getPortal().getUrl());
     TicketPoolDefinitionDTO poolDefinition =
@@ -860,7 +911,7 @@ public class SightEventService extends ServiceSuperclass {
     alignPartnerWithSight(bo);
     em.merge(bo);
     bo = get(bo.getId());
-    if (bo.getPortal().getType() == Portal.Type.HELLOTICKET_CLOUD_1) {
+    if (belongsToHelloTicket(bo)) {
       Partner partner = getOwningPartner(bo);
       Portal hpt = getPortal("Hello Ticket Cloud");
       HelloTicket helloTicket = new HelloTicket(hpt.getUrl());
@@ -947,8 +998,10 @@ public class SightEventService extends ServiceSuperclass {
   }
 
   public SightEvent getByHptId(Long hptId) {
-    SightEvent se = em.createQuery("from SightEvent where hptId=:hptId", SightEvent.class)
-        .setParameter("hptId", hptId).getSingleResult();
+    SightEvent se = em.createQuery(
+        "from SightEvent where hptId=:hptId and ticketProviderCode=:provider", SightEvent.class)
+        .setParameter("hptId", hptId).setParameter("provider", TicketProvider.HELLOTICKET)
+        .getSingleResult();
     se.fetchRelations();
     se.setFavourite(se.getUsers().contains(userService.getLoggedUser()));
     return se;
@@ -986,8 +1039,13 @@ public class SightEventService extends ServiceSuperclass {
   }
 
   public void setAvailableByHptId(List<Long> ids, boolean available) {
-    em.createQuery("update SightEvent set available = :available where hptId in (:ids)")
+    if (ids.isEmpty()) {
+      return;
+    }
+    em.createQuery("update SightEvent set available = :available where hptId in (:ids)"
+            + " and ticketProviderCode = :provider")
         .setParameter("ids", ids)
+        .setParameter("provider", TicketProvider.HELLOTICKET)
         .setParameter("available", available)
         .executeUpdate();
   }

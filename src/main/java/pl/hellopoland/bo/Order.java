@@ -39,6 +39,20 @@
       private String tPayPaymentId;
       private String tPayPaymentUrl;
       private String tPayPaymentStatement;
+      @Column(name = "ticket_provider_code", length = 48)
+      private String ticketProviderCode;
+
+      public String getTicketProviderCode() {
+        return ticketProviderCode;
+      }
+
+      public void setTicketProviderCode(String ticketProviderCode) {
+        this.ticketProviderCode = ticketProviderCode;
+      }
+
+      public boolean usesExternalTicketProvider() {
+        return ticketProviderCode != null && !TicketProvider.HELLOTICKET.equals(ticketProviderCode);
+      }
 
       public Collection<OrderSightEntry> getEntries() {
         return entries;

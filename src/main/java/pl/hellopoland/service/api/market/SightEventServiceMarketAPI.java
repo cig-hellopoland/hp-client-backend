@@ -15,7 +15,6 @@ import pl.hellopoland.service.TicketPoolDefinitionService;
 import pl.hellopoland.service.TranslationService;
 import pl.hellopoland.service.UserService;
 import pl.hellopoland.util.DtoMapper;
-import pl.hellopoland.util.HelloTicket;
 import pl.hellopoland.util.PagedEntityCollection;
 
 import jakarta.annotation.security.PermitAll;
@@ -105,9 +104,7 @@ public class SightEventServiceMarketAPI {
     config.setExcludedIds(Set.of(bo.getId()));
     config.setLanguage(language);
     PagedEntityCollection<SightEvent> pc = service.getList(config);
-    HelloTicket hptClient = new HelloTicket(service.getPortal("Hello Ticket Cloud").getUrl());
-    List<SightEvent> ses = hptClient.getSightEventsInDateRange(new ArrayList<SightEvent>(pc.items),
-        new Date(), null);
+    List<SightEvent> ses = service.getSellableOffersInDateRange(pc.items, new Date(), null);
     translateTags(ses, language);
     return ses.stream().map(DtoMapper::getDTOWithTags)
         .collect(Collectors.toList());

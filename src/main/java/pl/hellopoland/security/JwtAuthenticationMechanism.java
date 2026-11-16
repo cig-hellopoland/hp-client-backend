@@ -182,7 +182,8 @@ public class JwtAuthenticationMechanism implements HttpAuthenticationMechanism {
 
   private boolean isOrdersRequest(HttpServletRequest request) {
     return POST_METHOD.equals(request.getMethod())
-        && request.getRequestURI().endsWith(ORDERS_REQUEST_PATH);
+        && (request.getRequestURI().endsWith(ORDERS_REQUEST_PATH)
+            || request.getRequestURI().endsWith(ORDERS_REQUEST_PATH + "/external"));
   }
 
   private boolean isLoginRequest(HttpServletRequest request) {

@@ -16,6 +16,7 @@ import pl.hellopoland.dto.TicketPoolDefinitionDTO;
 import pl.hellopoland.exception.conflict.ConflictingException;
 import pl.hellopoland.exception.email.EmailSendingException;
 import pl.hellopoland.exception.notfound.ResourceNotFoundException;
+import pl.hellopoland.externaltickets.ExternalCheckoutTransactions;
 import pl.hellopoland.rest.dto.OrderIRO;
 import pl.hellopoland.rest.dto.OrderIRO.OrderEntryIRO;
 import pl.hellopoland.security.JwtVerificator;
@@ -51,6 +52,8 @@ public class OrderService extends ServiceSuperclass {
   PostalCodeDictionaryLookup pcd;
   @Inject
   PromotionCodeService promotionCodeService;
+  @Inject
+  ExternalCheckoutTransactions externalCheckout;
 
     private void enrichOrderDetails(OrderDetails d) {
         if (d == null) return;
@@ -80,10 +83,15 @@ public class OrderService extends ServiceSuperclass {
 
 
   public Order create(OrderIRO iro) {
+    if (iro != null && iro.entries != null
+        && iro.entries.stream().anyMatch(entry -> entry != null && entry.ticketRef != null)) {
+      throw new ConflictingException("Bilety zewnętrzne wymagają oddzielnego zamówienia.");
+    }
     //throwIfExpiredTickets(iro);
     throwIfTicketPricesDontMatch(iro);
     writeSomeLogs(iro);
     Order o = new Order();
+    o.setTicketProviderCode(TicketProvider.HELLOTICKET);
     o.setUser(getLoggedUser());
     iro.details.setUserLogged(o.getUser() != null);
 
@@ -232,6 +240,15 @@ public class OrderService extends ServiceSuperclass {
         return new TransactionCreated();
     }
 
+  public TransactionCreated openPaymentForExternalOrder(long orderId) {
+    Order order = em.find(Order.class, orderId);
+    if (order == null || !order.usesExternalTicketProvider() || order.getStatus() != Status.NEW
+        || order.getTPayPaymentId() != null) {
+      throw new ConflictingException("Nie można rozpocząć płatności dla tego zamówienia.");
+    }
+    return createPayment(order);
+  }
+
   private void writeSomeLogs(OrderIRO iro) {
     logger.log(Level.INFO, "-------Start creating order --------");
     logger.log(Level.INFO, "Order details: " + iro.details.getEmail() + " "
@@ -339,7 +356,11 @@ public class OrderService extends ServiceSuperclass {
   }
 
   private Map<Portal, List<OrderSightEntry>> groupByPortal(Order order) {
-    return order.getEntries().stream().filter(ose -> ose.getSightEvent().getPortal() != null)
+    if (order.usesExternalTicketProvider()) {
+      return Map.of();
+    }
+    return order.getEntries().stream().filter(ose -> ose.getSightEvent().getPortal() != null
+            && ose.getSightEvent().getPortal().getType() == Portal.Type.HELLOTICKET_CLOUD_1)
         .collect(groupingBy(ose -> ose.getSightEvent().getPortal()));
   }
 
@@ -469,6 +490,9 @@ public class OrderService extends ServiceSuperclass {
   }
 
   public void cancel(Order o) {
+    if (o.usesExternalTicketProvider()) {
+      throw new ConflictingException("Zamówienie jest obsługiwane przez integrację zewnętrzną.");
+    }
     o.setStatus(Order.Status.CANCELLED);
     promotionCodeService.cancelOrderPromotions(o);
     cancelInExternalAPI(o);
@@ -482,6 +506,9 @@ public class OrderService extends ServiceSuperclass {
   }
 
   public void confirm(Order order) {
+    if (order.usesExternalTicketProvider()) {
+      throw new ConflictingException("Bilety musi potwierdzić dostawca zewnętrzny.");
+    }
     confirmInExternalAPI(order);
     promotionCodeService.markOrderPromotionsAsUsed(order);
     order.setStatus(Status.CONFIRMED);
@@ -577,6 +604,9 @@ public class OrderService extends ServiceSuperclass {
   }
 
   private EmailSendingReportDTO sendTicketsCopyByExternalAPI(Order order, String recipientEmail) {
+    if (order.usesExternalTicketProvider()) {
+      throw new EmailSendingException("Wysyłka kopii dla tego dostawcy nie jest jeszcze dostępna.");
+    }
     Map<Portal, List<OrderSightEntry>> groupedByPortal = groupByPortal(order);
     for (var entry : groupedByPortal.entrySet()) {
       Portal portal = entry.getKey();
@@ -645,6 +675,9 @@ public class OrderService extends ServiceSuperclass {
         || !order.getTPayPaymentStatement().equals(ackMap.get("tr_id"))) {
       logger.log(Logger.Level.WARNING, "Rejected TPay notification: transaction mismatch; orderId=" + order.getId());
       return false;
+    }
+    if (order.usesExternalTicketProvider()) {
+      return externalCheckout.paymentNotification(order, success, ackMap);
     }
     if (success) {
       if (order.getStatus() == Status.CONFIRMED) {

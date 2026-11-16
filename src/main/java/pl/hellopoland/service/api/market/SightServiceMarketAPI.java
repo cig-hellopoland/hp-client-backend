@@ -16,7 +16,6 @@ import pl.hellopoland.service.TagService;
 import pl.hellopoland.service.TranslationService;
 import pl.hellopoland.service.UserService;
 import pl.hellopoland.util.DtoMapper;
-import pl.hellopoland.util.HelloTicket;
 import pl.hellopoland.util.PagedEntityCollection;
 
 import jakarta.annotation.security.PermitAll;
@@ -195,10 +194,8 @@ public class SightServiceMarketAPI {
     for (Sight s : items) {
       sightEvents.addAll(s.getSightEvents());
     }
-    HelloTicket hptClient =
-        new HelloTicket(sightEventService.getPortal("Hello Ticket Cloud").getUrl());
     Map<Long, List<SightEvent>> grouped =
-        hptClient.getSightEventsInDateRange(sightEvents, null, null).stream()
+        sightEventService.getSellableOffersInDateRange(sightEvents, null, null).stream()
             .collect(Collectors.groupingBy(se -> se.getSight().getId()));
 
     List<SightEvent> availableSightEvents = grouped.values().stream()

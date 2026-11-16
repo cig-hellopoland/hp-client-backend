@@ -1,0 +1,53 @@
+package pl.hellopoland.externaltickets;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Embeddable;
+
+import java.time.Instant;
+
+@Embeddable
+public class ExternalTicketSelection {
+  @Column(name = "provider_code", nullable = false, length = 48)
+  String providerCode;
+  @Column(nullable = false, length = 32)
+  String environment;
+  @Column(name = "partner_ref", nullable = false)
+  String partnerRef;
+  @Column(name = "event_ref", nullable = false)
+  String eventRef;
+  @Column(name = "venue_ref")
+  String venueRef;
+  @Column(name = "term_ref", nullable = false)
+  String termRef;
+  @Column(name = "place_ref", nullable = false)
+  String placeRef;
+  @Column(name = "variant_ref", nullable = false)
+  String variantRef;
+  @Column(name = "entry_at", nullable = false)
+  Instant entryAt;
+
+  protected ExternalTicketSelection() {
+  }
+
+  ExternalTicketSelection copy() {
+    var copy = new ExternalTicketSelection();
+    copy.providerCode = providerCode;
+    copy.environment = environment;
+    copy.partnerRef = partnerRef;
+    copy.eventRef = eventRef;
+    copy.venueRef = venueRef;
+    copy.termRef = termRef;
+    copy.placeRef = placeRef;
+    copy.variantRef = variantRef;
+    copy.entryAt = entryAt;
+    return copy;
+  }
+
+  public String partnerRef() { return partnerRef; }
+  public String eventRef() { return eventRef; }
+  public String venueRef() { return venueRef; }
+  public String termRef() { return termRef; }
+  public String placeRef() { return placeRef; }
+  public String variantRef() { return variantRef; }
+  public Instant entryAt() { return entryAt; }
+}

@@ -13,6 +13,7 @@ public class OrderIRO {
 
   public static class OrderEntryIRO {
     public Long id;
+    public String ticketRef;
     public Date date;
     public Integer quantity;
     public String partnerAffiliateCode;

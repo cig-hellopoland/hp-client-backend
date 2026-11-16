@@ -5,6 +5,7 @@ import pl.hellopoland.config.SightEventPagedCollectionConfig;
 import pl.hellopoland.dto.FiltersContainerDTO;
 import pl.hellopoland.dto.SightEventDTO;
 import pl.hellopoland.enums.LanguageVersion;
+import pl.hellopoland.externaltickets.ExternalOfferOptions;
 import pl.hellopoland.rest.RestService;
 import pl.hellopoland.rest.dto.AvailableDatesORO;
 import pl.hellopoland.rest.dto.AvailableTicketNumberAssociationORO;
@@ -31,6 +32,15 @@ public class MarketSightEventRestService {
 
   @Inject
   private FilterMarketAPI filterService;
+
+  @Inject
+  private ExternalOfferOptions externalOptions;
+
+  @GET
+  @Path("/{id}/external-ticket-options")
+  public Response externalTicketOptions(@PathParam("id") long id) {
+    return Response.ok(externalOptions.options(id)).header("Cache-Control", "no-store").build();
+  }
 
   // listings
   @GET
