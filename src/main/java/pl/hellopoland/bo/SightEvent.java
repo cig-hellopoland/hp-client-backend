@@ -61,6 +61,8 @@ public class SightEvent extends ModelSuperclass implements Located, Imaged, Tran
   private Collection<OpeningHours> openingHours = new ArrayList<>();
   @ManyToOne(fetch = FetchType.LAZY)
   private Portal portal;
+  @Column(name = "ticket_provider_code", length = 48)
+  private String ticketProviderCode;
   @ManyToOne(fetch = FetchType.EAGER)
   private Sight sight;
   @ManyToOne(fetch = FetchType.LAZY)
@@ -199,6 +201,14 @@ public class SightEvent extends ModelSuperclass implements Located, Imaged, Tran
 
   public void setPortal(Portal portal) {
     this.portal = portal;
+  }
+
+  public String getTicketProviderCode() {
+    return ticketProviderCode;
+  }
+
+  public void setTicketProviderCode(String ticketProviderCode) {
+    this.ticketProviderCode = ticketProviderCode;
   }
 
   public void generateRandomScore() {

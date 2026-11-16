@@ -250,6 +250,7 @@ public class SightEventService extends ServiceSuperclass {
     iService.handleImagesUpdate(bo, dto);
     handleAttachmentUpdate(bo, dto);
     bo.setPortal(hpt);
+    bo.setTicketProviderCode(TicketProvider.HELLOTICKET);
 
     em.persist(bo);
 

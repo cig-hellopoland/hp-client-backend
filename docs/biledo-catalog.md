@@ -21,3 +21,9 @@ Brak konfiguracji daje HTTP 503. Błędy połączenia oraz nieoczekiwane odpowie
 - `GET /terms/{term}/prices`
 
 Listy zwracają `items`, a strony również `page`, `pageSize`, `hasMore` oraz `total`, jeśli Biledo podało łączną liczbę rekordów. Parametr `page` zaczyna się od 1. Cena `price` w cenniku oznacza koszt B2B. Flaga `available` to stan w katalogu Biledo, nie liczba wolnych miejsc.
+
+## Słownik dostawców
+
+Przed wdrożeniem backendu należy wykonać migrację `src/main/resources/sql/add_ticket_provider_dictionary.sql` w bazie HP. Tworzy tabelę `ticket_provider` z kodami `HELLOTICKET` i `BILEDO` oraz klucz obcy `sightevent.ticket_provider_code`. Oznacza istniejące oferty, których `portal_id` wskazuje na portal HelloTicket. Oferty bez takiego powiązania zachowują brak kodu i wymagają sprawdzenia przed przełączeniem synchronizacji. Nowa oferta tworzona dotychczasową ścieżką otrzymuje `HELLOTICKET`.
+
+`GET /v1/helpdesk/integrations/ticket-providers` zwraca słownik administratorom. Kod jest stałym identyfikatorem, a nazwa służy do wyświetlania. Rejestracja kolejnego kodu nie uruchamia integracji. Do sprzedaży potrzebny jest adapter i konfiguracja dostawcy. Konto dostawcy i środowisko są danymi konfiguracji i powiązań, a nie częścią kodu słownikowego.
