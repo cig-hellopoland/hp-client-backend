@@ -70,6 +70,8 @@ public class SightEvent extends ModelSuperclass implements Located, Imaged, Tran
   private boolean active = true;
   private boolean published;
   private boolean blocked;
+  @Column(name = "google_export_enabled", nullable = false)
+  private boolean googleExportEnabled;
   @Column(name = "seasonally_closed", nullable = false)
   private boolean seasonallyClosed;
   @Column(name = "seasonal_closure_from")
@@ -293,6 +295,9 @@ public class SightEvent extends ModelSuperclass implements Located, Imaged, Tran
   public void setPublished(boolean published) {
     this.published = published;
   }
+
+  public boolean isGoogleExportEnabled() { return googleExportEnabled; }
+  public void setGoogleExportEnabled(boolean value) { googleExportEnabled = value; }
 
   public boolean isSeasonallyClosed() { return seasonallyClosed; }
   public void setSeasonallyClosed(boolean value) { seasonallyClosed = value; }

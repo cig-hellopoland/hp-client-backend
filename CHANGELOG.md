@@ -24,6 +24,16 @@ w tym pliku. Zmiany przygotowywane do następnego wydania zapisujemy w sekcji
 
 - Raport ostatniej sprzedaży Helpdesku zwraca nazwę biletu i liczbę biletów z pozycji zamówienia.
 
+## 2.0.20.27 — 2026-11-12
+
+- Dodano osobny zapis masowego wyłączenia flagi „Eksport do Google”. Backend sprawdza dostęp do oferty i zapisuje flagę bez walidacji publikacji oraz biletów.
+
+## 2.0.20.26 — 2026-11-12
+
+- Backend HP zapisuje i zwraca flagę „Eksport do Google” oferty. Nowe oferty mają domyślnie `false`, a aktualizacje bez pola zachowują poprzednią wartość. Flaga jest przechowywana w HP.
+- Podniesiono zależność `hellopoland-dto` do `1.3.20`. Migracja `src/main/resources/sql/add_google_export_enabled.sql` jest potrzebna w bazach bez kolumny `sightevent.google_export_enabled`.
+- Naprawiono zapis partnera w obecnym Helpdesku przy rozbieżności między e-mailem karty a loginem: gdy nie ma dopasowania po poprzednim adresie, synchronizacja korzysta z jedynego nieusuniętego konta tego partnera z rolą `PARTNER`. Niejednoznaczny wybór i zajęty adres są odrzucane czytelnym komunikatem.
+
 ## 2.0.20.24 — 2026-09-30
 
 ### Naprawiono

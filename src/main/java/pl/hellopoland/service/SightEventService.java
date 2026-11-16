@@ -220,7 +220,15 @@ public class SightEventService extends ServiceSuperclass {
     dto.pdfAttachment = null;
     // These fields belong to HP; Hello Ticket does not return them.
     SightEventDTO submitted = dto;
-    dto = helloTicket.addSightEvent(dto, partner.getHptToken());
+    Boolean googleExportEnabled = dto.googleExportEnabled;
+    // HP-only selection: JSON-B omits null fields from the HelloTicket request.
+    dto.googleExportEnabled = null;
+    try {
+      dto = helloTicket.addSightEvent(dto, partner.getHptToken());
+    } finally {
+      submitted.googleExportEnabled = googleExportEnabled;
+    }
+    dto.googleExportEnabled = googleExportEnabled;
     dto.seasonallyClosed = submitted.seasonallyClosed;
     dto.seasonalClosureFrom = submitted.seasonalClosureFrom;
     dto.seasonalClosureTo = submitted.seasonalClosureTo;
@@ -304,6 +312,14 @@ public class SightEventService extends ServiceSuperclass {
     return update(bo, dto, language);
   }
 
+  public boolean disableGoogleExport(Long id) {
+    return em.createQuery(
+        "update SightEvent set googleExportEnabled = false "
+            + "where id = :id and googleExportEnabled = true")
+        .setParameter("id", id)
+        .executeUpdate() > 0;
+  }
+
   public SightEvent update(SightEvent bo, SightEventDTO dto, LanguageVersion language) {
     SeasonalClosure.validate(dto.seasonallyClosed, dto.seasonalClosureFrom, dto.seasonalClosureTo);
     validateSightEventTextLengths(dto);
@@ -328,7 +344,15 @@ public class SightEventService extends ServiceSuperclass {
         List<ImageDTO> gallery = dto.images;
         // These fields belong to HP; Hello Ticket does not return them.
         SightEventDTO submitted = dto;
-        dto = helloTicket.updateSightEvent(dto, partner.getHptToken());
+        Boolean googleExportEnabled = dto.googleExportEnabled;
+        // HP-only selection: JSON-B omits null fields from the HelloTicket request.
+        dto.googleExportEnabled = null;
+        try {
+          dto = helloTicket.updateSightEvent(dto, partner.getHptToken());
+        } finally {
+          submitted.googleExportEnabled = googleExportEnabled;
+        }
+        dto.googleExportEnabled = googleExportEnabled;
         dto.seasonallyClosed = submitted.seasonallyClosed;
         dto.seasonalClosureFrom = submitted.seasonalClosureFrom;
         dto.seasonalClosureTo = submitted.seasonalClosureTo;

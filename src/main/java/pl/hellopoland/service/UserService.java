@@ -1029,6 +1029,44 @@ public class UserService extends ServiceSuperclass {
             "Nie znaleziono głównego konta partnera dla adresu " + email));
   }
 
+  public void synchronizePartnerEmail(Partner partner, String previousEmail, String email) {
+    List<User> candidates = em.createQuery(
+            "select distinct u from User u join u.roles roles "
+                + "where roles.role = :role and u.partner = :partner and u.deleted = false",
+            User.class)
+        .setParameter("role", Role.PARTNER)
+        .setParameter("partner", partner)
+        .getResultList();
+    List<User> matching = candidates.stream()
+        .filter(user -> StringUtils.equalsIgnoreCase(
+            StringUtils.trimToNull(user.getEmail()), StringUtils.trimToNull(previousEmail)))
+        .collect(Collectors.toList());
+
+    User user;
+    if (matching.size() == 1) {
+      user = matching.get(0);
+    } else if (matching.isEmpty() && candidates.size() == 1) {
+      // Historical partner cards can have a different email than their main account.
+      user = candidates.get(0);
+    } else if (candidates.isEmpty()) {
+      throw new ConflictingException("Nie znaleziono głównego konta przypisanego do partnera.");
+    } else {
+      throw new ConflictingException(
+          "Nie można jednoznacznie wskazać głównego konta partnera. Sprawdź przypisane konta.");
+    }
+
+    Long conflicts = em.createQuery(
+            "select count(u) from User u where lower(trim(u.email)) = :email and u <> :user",
+            Long.class)
+        .setParameter("email", email)
+        .setParameter("user", user)
+        .getSingleResult();
+    if (conflicts > 0) {
+      throw new ConflictingException("Podany adres e-mail jest już używany przez inne konto.");
+    }
+    user.setEmail(email);
+  }
+
     public void createPasswordResetToken(User user, String token) {
         createPasswordResetToken(user, token, "portal.url");
     }

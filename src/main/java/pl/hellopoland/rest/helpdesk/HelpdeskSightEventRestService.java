@@ -14,6 +14,7 @@ import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import java.util.List;
+import java.util.Map;
 
 @RequestScoped
 @Path("/helpdesk/sight-events")
@@ -105,6 +106,12 @@ public class HelpdeskSightEventRestService {
     LanguageVersion lang = RestService.parseLang(language);
     dto.id = id;
     return service.update(dto, lang);
+  }
+
+  @PATCH
+  @Path("/{id}/google-export/disable")
+  public Response disableGoogleExport(@PathParam("id") Long id) {
+    return Response.ok(Map.of("changed", service.disableGoogleExport(id))).build();
   }
 
   @DELETE

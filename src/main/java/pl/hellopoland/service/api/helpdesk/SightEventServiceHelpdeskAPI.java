@@ -139,6 +139,13 @@ public class SightEventServiceHelpdeskAPI {
   }
 
   @RolesAllowed({"root", "admin", "salesman", "helpdesk_partner_manager",
+      "helpdesk_content_manager"})
+  public boolean disableGoogleExport(Long id) {
+    accessService.requireSightEventAccess(service.get(id));
+    return service.disableGoogleExport(id);
+  }
+
+  @RolesAllowed({"root", "admin", "salesman", "helpdesk_partner_manager",
       "helpdesk_content_manager", "helpdesk_support"})
   public SightEventDTO get(Long id, LanguageVersion language) {
     SightEvent bo = service.get(id);

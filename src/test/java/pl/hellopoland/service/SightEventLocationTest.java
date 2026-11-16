@@ -48,12 +48,14 @@ public class SightEventLocationTest {
       return new HelloTicket("unused") {
         @Override
         public SightEventDTO addSightEvent(SightEventDTO dto, String token) {
+          org.junit.Assert.assertNull("HP export selection must not be sent to HT", dto.googleExportEnabled);
           creates++;
           return ticketResponse(dto);
         }
 
         @Override
         public SightEventDTO updateSightEvent(SightEventDTO dto, String token) {
+          org.junit.Assert.assertNull("HP export selection must not be sent to HT", dto.googleExportEnabled);
           updates++;
           assertEquals(Long.valueOf(101L), dto.id);
           return ticketResponse(dto);
@@ -205,6 +207,39 @@ public class SightEventLocationTest {
     } catch (pl.hellopoland.exception.badrequest.BadRequestException expected) {
       assertEquals(0, creates);
     }
+  }
+
+  @Test
+  public void preservesGoogleExportAcrossHelloTicketAndOlderClientUpdates() {
+    SightEventDTO input = draft();
+    input.googleExportEnabled = true;
+    SightEvent created = service.create(input, partner);
+    SightEventDTO reopened = DtoMapper.getFullDTO(created);
+    assertEquals(Boolean.TRUE, reopened.googleExportEnabled);
+    assertEquals(Boolean.FALSE, reopened.published);
+    assertEquals(Boolean.FALSE, reopened.seasonallyClosed);
+
+    reopened.description = "Zmieniony opis oferty";
+    SightEventDTO updated = DtoMapper.getFullDTO(service.update(created, reopened, LanguageVersion.PL_PL));
+    assertEquals(Boolean.TRUE, updated.googleExportEnabled);
+    updated.googleExportEnabled = null;
+    updated = DtoMapper.getFullDTO(service.update(created, updated, LanguageVersion.PL_PL));
+    assertEquals(Boolean.TRUE, updated.googleExportEnabled);
+    updated.googleExportEnabled = false;
+    updated = DtoMapper.getFullDTO(service.update(created, updated, LanguageVersion.PL_PL));
+    assertEquals(Boolean.FALSE, updated.googleExportEnabled);
+    assertEquals(1, creates);
+    assertEquals(3, updates);
+  }
+
+  @Test
+  public void googleExportIsOptInAndCanBeEnabledOnExistingOffer() {
+    SightEvent created = service.create(draft(), partner);
+    SightEventDTO reopened = DtoMapper.getFullDTO(created);
+    assertEquals(Boolean.FALSE, reopened.googleExportEnabled);
+    reopened.googleExportEnabled = true;
+    SightEventDTO updated = DtoMapper.getFullDTO(service.update(created, reopened, LanguageVersion.PL_PL));
+    assertEquals(Boolean.TRUE, updated.googleExportEnabled);
   }
 
   private SightEventDTO draft() {

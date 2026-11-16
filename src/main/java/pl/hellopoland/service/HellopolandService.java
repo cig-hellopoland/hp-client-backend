@@ -98,9 +98,9 @@ public class HellopolandService extends ServiceSuperclass {
       throw new ConflictingException("The email cannot be blank.");
     }
     email = email.toLowerCase(Locale.ROOT);
+    userService.synchronizePartnerEmail(partner, previousEmail, email);
     partner.setEmail(email);
-    userService.findPartnerUserByEmailAndRole(
-        partner, previousEmail, Role.PARTNER).setEmail(email);
+    em.flush();
 
     if (partner.getHptId() == null) {
       return;
@@ -111,8 +111,7 @@ public class HellopolandService extends ServiceSuperclass {
     partnerDTO.name = partner.getName();
     partnerDTO.email = email;
 
-    Portal hpt = getPortal("Hello Ticket Cloud");
-    HelloTicket ht = new HelloTicket(hpt.getUrl());
+    HelloTicket ht = credentialsHelloTicket();
     ht.updatePartner(partner.getHptId(), partnerDTO, getHelpdeskHptToken());
   }
 

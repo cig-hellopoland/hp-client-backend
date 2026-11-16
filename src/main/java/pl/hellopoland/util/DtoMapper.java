@@ -174,6 +174,7 @@ public class DtoMapper {
     dto.generalAdmission = bo.getGeneralAdmission();
     dto.score = bo.getScore();
     dto.sightId = bo.getSight() != null ? bo.getSight().getId() : null;
+    dto.googleExportEnabled = bo.isGoogleExportEnabled();
     dto.blocked = bo.isBlocked();
     dto.published = bo.isPublished();
     dto.seasonallyClosed = bo.isSeasonallyClosed();
@@ -386,6 +387,9 @@ public class DtoMapper {
   }
 
   public static void copy(SightEventDTO source, SightEvent target) {
+    if (source.googleExportEnabled != null) {
+      target.setGoogleExportEnabled(source.googleExportEnabled);
+    }
     target.setName(source.name);
     target.setLead(source.lead);
     target.setDescription(source.description);
