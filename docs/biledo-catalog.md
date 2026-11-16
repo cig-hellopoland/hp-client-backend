@@ -1,0 +1,23 @@
+# Odczyt katalogu Biledo
+
+Backend HP udostępnia Helpdeskowi katalog partnerów, miejsc, wydarzeń, terminów i ich cenników. Odczyty wymagają roli `admin` albo `root`. To pierwszy etap integracji. Dane katalogowe są pobierane na żądanie i pozostają danymi Biledo, a oferty HP powstaną w kolejnym etapie.
+
+Konfigurację przekazujemy procesowi backendu przez zmienne środowiskowe:
+
+| Zmienna | Wartość |
+| --- | --- |
+| `BILEDO_ENVIRONMENT` | `sandbox` do testów lub `production` z osobnymi danymi produkcyjnymi |
+| `BILEDO_CLIENT_UUID` | Identyfikator klienta Biledo B2B dla wybranego środowiska |
+| `BILEDO_CLIENT_KEY` | Klucz klienta przekazywany z konfiguracji sekretów danego środowiska |
+
+Brak konfiguracji daje HTTP 503. Błędy połączenia oraz nieoczekiwane odpowiedzi dostawcy dają HTTP 502 z ogólną informacją dla operatora. Token Biledo jest przechowywany tylko w pamięci backendu. Przy HTTP 401 backend odświeża token i raz ponawia odczyt.
+
+Ścieżki API poniżej są względne wobec `/v1/helpdesk/integrations/biledo`:
+
+- `GET /partners`
+- `GET /partners/{partner}/venues`
+- `GET /partners/{partner}/events`
+- `GET /partners/{partner}/events/{event}/terms`
+- `GET /terms/{term}/prices`
+
+Listy zwracają `items`, a strony również `page`, `pageSize`, `hasMore` oraz `total`, jeśli Biledo podało łączną liczbę rekordów. Parametr `page` zaczyna się od 1. Cena `price` w cenniku oznacza koszt B2B. Flaga `available` to stan w katalogu Biledo, nie liczba wolnych miejsc.
