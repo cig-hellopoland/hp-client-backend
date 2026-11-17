@@ -7,6 +7,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
 import java.util.UUID;
+import java.time.Instant;
 
 @Entity
 @Table(name = "external_ticket_option")
@@ -23,4 +24,8 @@ public class ExternalTicketOption {
   int retailPriceMinor;
   @Column(nullable = false)
   boolean enabled;
+  @Column(name = "sync_status", length = 32)
+  String syncStatus;
+  @Column(name = "synced_at")
+  Instant syncedAt;
 }

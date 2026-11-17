@@ -23,8 +23,6 @@ public class Partner extends ModelSuperclass implements Translated, HptSubject {
   @Column(nullable = false)
   private String name;
 
-  @NotNull
-  @Column(nullable = false)
   private String hptToken;
 
   private Long hptId;

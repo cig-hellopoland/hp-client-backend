@@ -40,6 +40,24 @@ public class BiledoCatalogClient {
     return page("/venue?partner=" + partner, page, "uuid", "name", "city", "address");
   }
 
+  public String environment() {
+    Config.fromEnvironment();
+    return System.getenv("BILEDO_ENVIRONMENT");
+  }
+
+  public java.util.Optional<JsonObject> catalogRecord(UUID reference,
+      java.util.function.IntFunction<JsonObject> source) {
+    int page = 1;
+    JsonObject result;
+    do {
+      result = source.apply(page++);
+      for (JsonObject item : result.getJsonArray("items").getValuesAs(JsonObject.class)) {
+        if (reference.toString().equals(item.getString("uuid"))) return java.util.Optional.of(item);
+      }
+    } while (result.getBoolean("hasMore"));
+    return java.util.Optional.empty();
+  }
+
   public JsonObject events(UUID partner, int page) {
     return page("/event?partner=" + partner, page, "uuid", "name", "available",
         "required_regulations_uuids");

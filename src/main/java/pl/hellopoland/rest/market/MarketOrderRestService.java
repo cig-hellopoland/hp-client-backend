@@ -45,9 +45,12 @@ public class MarketOrderRestService {
   @GET
   @Path("/status/{hash}")
   public Response checkStatus(@PathParam("hash") String hash) {
-    return Response.ok(
-        Json.createObjectBuilder().add("order_status", service.checkStatus(hash).name()).build())
-        .build();
+    var response = Json.createObjectBuilder().add("order_status", service.checkStatus(hash).name());
+    String external = externalCheckout.statusIfExternal(hash);
+    if (external != null) {
+      response.add("externalCheckoutStatus", external);
+    }
+    return Response.ok(response.build()).header("Cache-Control", "no-store").build();
   }
 
   @POST

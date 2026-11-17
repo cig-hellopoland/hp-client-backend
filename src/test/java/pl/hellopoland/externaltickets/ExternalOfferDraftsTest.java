@@ -25,6 +25,7 @@ public class ExternalOfferDraftsTest {
     var offer = new SightEvent();
     offer.setId(11L);
     offer.setActive(true);
+    offer.setSight(parent);
     offer.setTicketProviderCode("BILEDO");
     var options = new ArrayList<ExternalTicketOption>();
     var service = new ExternalOfferDrafts();

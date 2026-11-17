@@ -26,23 +26,28 @@ public class ExternalOfferSync {
     for (var entry : offers.entrySet()) {
       var variants = entry.getValue();
       String provider = variants.getFirst().selection.providerCode;
-      boolean available = variants.stream().anyMatch(this::available);
+      boolean available = false;
+      for (var variant : variants) {
+        String state = availability(variant);
+        options.recordSync(variant, state);
+        if ("AVAILABLE".equals(state)) available = true;
+      }
       options.updateAvailability(entry.getKey(), provider, available);
     }
   }
 
-  boolean available(ExternalTicketOption option) {
+  String availability(ExternalTicketOption option) {
     var selection = option.selection;
-    if (!option.enabled || !selection.entryAt.isAfter(Instant.now())) {
-      return false;
-    }
+    if (!option.enabled) return "DISABLED";
+    if (!selection.entryAt.isAfter(Instant.now())) return "EXPIRED";
     try {
       return adapters.find(selection.providerCode).filter(adapter -> adapter.canSell(selection.environment))
-          .map(adapter -> adapter.isAvailable(selection)).orElse(false);
+          .map(adapter -> adapter.isAvailable(selection) ? "AVAILABLE" : "UNAVAILABLE")
+          .orElse("PROVIDER_DISABLED");
     } catch (RuntimeException exception) {
       LOG.log(System.Logger.Level.WARNING, "External offer {0} unavailable ({1})",
           option.offerId, exception.getClass().getSimpleName());
-      return false;
+      return "ERROR";
     }
   }
 }

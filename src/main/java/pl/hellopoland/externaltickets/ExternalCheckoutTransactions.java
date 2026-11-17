@@ -58,7 +58,8 @@ public class ExternalCheckoutTransactions extends ServiceSuperclass {
     }
 
     var option = em.find(ExternalTicketOption.class, request.ticketRef);
-    if (option == null || !option.enabled || option.retailPriceMinor != request.priceMinor
+    if (option == null || !option.enabled || !"AVAILABLE".equals(option.syncStatus)
+        || option.retailPriceMinor != request.priceMinor
         || !option.selection.entryAt.isAfter(Instant.now())) {
       throw new ConflictingException("Cena lub dostępność biletu uległa zmianie.");
     }
@@ -124,6 +125,14 @@ public class ExternalCheckoutTransactions extends ServiceSuperclass {
       throw new ResourceNotFoundException();
     }
     return view(order, checkout);
+  }
+
+  public String statusIfExternal(String hash) {
+    return em.createQuery("""
+        select c.state from ExternalCheckout c, Order o
+        where c.orderId = o.id and o.hash = :hash
+        """, State.class).setParameter("hash", hash).getResultList().stream()
+        .map(State::name).findFirst().orElse(null);
   }
 
   public List<Long> dueOrders() {

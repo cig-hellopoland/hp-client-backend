@@ -97,7 +97,7 @@ public class ExternalCheckoutWorker {
       transition(work, State.REVIEW);
       return;
     }
-    var payment = orders.openPaymentForExternalOrder(work.orderId);
+    var payment = orders.openPaymentForExternalOrder(work.orderId, "sandbox".equals(work.selection.environment));
     if (payment == null || payment.transactionId == null || payment.title == null
         || payment.transactionPaymentUrl == null) {
       throw new IllegalStateException("Incomplete payment response");

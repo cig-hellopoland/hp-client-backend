@@ -13,6 +13,7 @@ import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.POST;
+import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.MediaType;
@@ -20,6 +21,7 @@ import jakarta.ws.rs.core.Response;
 import pl.hellopoland.biledo.BiledoCatalogClient;
 import pl.hellopoland.biledo.BiledoTicketAdapter;
 import pl.hellopoland.externaltickets.ExternalOfferDrafts;
+import pl.hellopoland.externaltickets.ExternalCatalogLinks;
 
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -35,6 +37,8 @@ public class HelpdeskBiledoRestService {
   private BiledoTicketAdapter adapter;
   @Inject
   private ExternalOfferDrafts drafts;
+  @Inject
+  private ExternalCatalogLinks links;
 
   @GET
   @Path("/partners")
@@ -70,6 +74,70 @@ public class HelpdeskBiledoRestService {
   }
 
   @POST
+  @Path("/partners/{partner}/link")
+  @Consumes(MediaType.APPLICATION_JSON)
+  @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
+  public Response linkPartner(@PathParam("partner") UUID partner, LinkRequest request) {
+    if (request == null) return error(400, "Podaj dane partnera.");
+    try {
+      var source = catalog.catalogRecord(partner, catalog::partners);
+      if (source.isEmpty()) return error(404, "Instytucja Biledo jest niedostępna.");
+      return Response.ok(links.partner(adapter.providerCode(), catalog.environment(), partner.toString(),
+          request.hpId, source.get().getString("name", ""), request.email)).build();
+    } catch (BiledoCatalogClient.CatalogUnavailable exception) {
+      return error(exception.status(), exception.getMessage());
+    }
+  }
+
+  @POST
+  @Path("/partners/{partner}/venues/{venue}/link")
+  @Consumes(MediaType.APPLICATION_JSON)
+  @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
+  public Response linkVenue(@PathParam("partner") UUID partner, @PathParam("venue") UUID venue, LinkRequest request) {
+    if (request == null) return error(400, "Podaj dane obiektu.");
+    try {
+      var found = catalog.catalogRecord(venue, page -> catalog.venues(partner, page));
+      if (found.isEmpty()) return error(404, "Miejsce nie należy do wybranego partnera Biledo.");
+      var source = found.get();
+      return Response.ok(links.venue(adapter.providerCode(), catalog.environment(), partner.toString(),
+          venue.toString(), request.hpId, source.getString("name", ""), source.getString("city", null),
+          source.getString("address", null))).build();
+    } catch (BiledoCatalogClient.CatalogUnavailable exception) {
+      return error(exception.status(), exception.getMessage());
+    }
+  }
+
+  @PUT
+  @Path("/offers/{id}/variants/{ref}")
+  @Consumes(MediaType.APPLICATION_JSON)
+  public Response updateVariant(@PathParam("id") long id, @PathParam("ref") UUID ref, VariantRequest request) {
+    if (request == null) return error(400, "Podaj dane wariantu.");
+    return Response.ok(drafts.update(id, ref, request.retailPriceMinor, request.enabled,
+        adapter.providerCode())).build();
+  }
+
+  @GET
+  @Path("/offers/{id}/variants/{ref}")
+  public Response inspectVariant(@PathParam("id") long id, @PathParam("ref") UUID ref) {
+    return Response.ok(drafts.inspect(id, ref, adapter.providerCode())).header("Cache-Control", "no-store").build();
+  }
+
+  @GET
+  @Path("/offers/{id}/variants")
+  public Response variants(@PathParam("id") long id) {
+    return Response.ok(drafts.variants(id, adapter.providerCode())).header("Cache-Control", "no-store").build();
+  }
+
+  @PUT
+  @Path("/offers/{id}/publication")
+  @Consumes(MediaType.APPLICATION_JSON)
+  public Response publish(@PathParam("id") long id, PublicationRequest request) {
+    if (request == null) return error(400, "Podaj stan publikacji.");
+    return Response.ok(Json.createObjectBuilder().add("published",
+        drafts.publish(id, adapter.providerCode(), request.published)).build()).build();
+  }
+
+  @POST
   @Path("/drafts")
   @Consumes(MediaType.APPLICATION_JSON)
   @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
@@ -88,7 +156,9 @@ public class HelpdeskBiledoRestService {
       if (item.name().length() > 255) {
         return error(409, "Nazwa wariantu Biledo przekracza limit HP.");
       }
-      var result = drafts.addVariant(request.sightId, request.offerName.strip(),
+      links.assertTarget(adapter.providerCode(), catalog.environment(), request.partner.toString(),
+          item.selection().venueRef(), request.sightId);
+      var result = drafts.addVariant(request.sightId, request.offerId, request.offerName.strip(),
           request.retailPriceMinor, item.selection(), item.name());
       return Response.status(result.createdVariant() ? 201 : 200).entity(result)
           .header("Cache-Control", "no-store").build();
@@ -99,12 +169,27 @@ public class HelpdeskBiledoRestService {
 
   public static class DraftRequest {
     public long sightId;
+    public Long offerId;
     public UUID partner;
     public UUID event;
     public UUID term;
     public UUID variant;
     public String offerName;
     public int retailPriceMinor;
+  }
+
+  public static class LinkRequest {
+    public Long hpId;
+    public String email;
+  }
+
+  public static class VariantRequest {
+    public int retailPriceMinor;
+    public boolean enabled;
+  }
+
+  public static class PublicationRequest {
+    public boolean published;
   }
 
   private Response read(int page, Supplier<JsonObject> load) {

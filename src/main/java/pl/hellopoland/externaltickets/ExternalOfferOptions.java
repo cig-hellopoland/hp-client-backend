@@ -36,9 +36,19 @@ public class ExternalOfferOptions {
         update SightEvent offer set offer.available = :available
         where offer.id = :offerId and offer.ticketProviderCode = :provider
           and offer.ticketProviderCode <> :ht
+          and offer.active = true and offer.published = true and offer.blocked = false
         """).setParameter("available", available).setParameter("offerId", offerId)
         .setParameter("provider", providerCode).setParameter("ht", TicketProvider.HELLOTICKET)
         .executeUpdate();
+  }
+
+  public void recordSync(ExternalTicketOption candidate, String state) {
+    em.createQuery("""
+        update ExternalTicketOption opt set opt.syncStatus = :status, opt.syncedAt = :now
+        where opt.id = :id and opt.selection.providerCode = :provider and opt.enabled = :enabled
+        """).setParameter("status", state).setParameter("now", Instant.now())
+        .setParameter("id", candidate.id).setParameter("provider", candidate.selection.providerCode)
+        .setParameter("enabled", candidate.enabled).executeUpdate();
   }
 
   public void clearOffersWithoutCurrentOptions() {
@@ -54,6 +64,19 @@ public class ExternalOfferOptions {
 
   public List<TicketOptionView> options(long offerId) {
     var offer = em.find(SightEvent.class, offerId);
+    return options(offer);
+  }
+
+  public OfferCheckoutView externalCheckout(long offerId) {
+    var offer = em.find(SightEvent.class, offerId);
+    if (offer == null || !offer.isAccessible() || offer.getTicketProviderCode() == null
+        || TicketProvider.HELLOTICKET.equals(offer.getTicketProviderCode())) {
+      return null;
+    }
+    return new OfferCheckoutView(offer.getTicketProviderCode(), options(offer));
+  }
+
+  private List<TicketOptionView> options(SightEvent offer) {
     if (offer == null || !offer.isAccessible() || !offer.isAvailable()) {
       return List.of();
     }
@@ -64,8 +87,9 @@ public class ExternalOfferOptions {
     return em.createQuery("""
         select opt from ExternalTicketOption opt where opt.offerId = :offerId
           and opt.selection.providerCode = :provider and opt.enabled = true
+          and opt.syncStatus = 'AVAILABLE'
           and opt.selection.entryAt > :now order by opt.selection.entryAt, opt.ticketName
-        """, ExternalTicketOption.class).setParameter("offerId", offerId)
+        """, ExternalTicketOption.class).setParameter("offerId", offer.getId())
         .setParameter("provider", offer.getTicketProviderCode()).setParameter("now", Instant.now())
         .getResultList().stream().filter(opt -> adapter.get().canSell(opt.selection.environment))
         .map(opt -> new TicketOptionView(opt.id, opt.selection.providerCode,
@@ -80,6 +104,7 @@ public class ExternalOfferOptions {
     var query = em.createQuery("""
         select opt from ExternalTicketOption opt, SightEvent offer
         where offer.id = opt.offerId and opt.offerId in :ids and opt.enabled = true
+          and opt.syncStatus = 'AVAILABLE'
           and offer.ticketProviderCode = opt.selection.providerCode and offer.available = true
           and opt.selection.entryAt >= :from and opt.selection.entryAt < :until
         """, ExternalTicketOption.class);
@@ -91,4 +116,6 @@ public class ExternalOfferOptions {
 
   public record TicketOptionView(UUID ticketRef, String provider, String entryAt,
                                  String name, int priceMinor) {}
+
+  public record OfferCheckoutView(String provider, List<TicketOptionView> options) {}
 }

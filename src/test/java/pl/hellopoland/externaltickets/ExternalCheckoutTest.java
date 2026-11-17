@@ -31,7 +31,8 @@ public class ExternalCheckoutTest {
     worker.adapters = registry;
     worker.orders = new OrderService() {
       @Override
-      public TransactionCreated openPaymentForExternalOrder(long id) {
+      public TransactionCreated openPaymentForExternalOrder(long id, boolean trial) {
+        assertTrue(trial);
         var response = new TransactionCreated();
         response.transactionId = "transaction";
         response.title = "test";
@@ -90,6 +91,22 @@ public class ExternalCheckoutTest {
     assertTrue(service.paymentNotification(order, true, Map.of("tr_amount", "12.00", "tr_paid", "11.00")));
     assertEquals(State.REVIEW, underpaid.state);
     assertEquals(Integer.valueOf(1100), underpaid.paidMinor);
+  }
+
+  @Test
+  public void latePaymentAndRefundRequireReview() {
+    var order = new Order();
+    order.setTicketProviderCode("OTHER_PROVIDER");
+    var late = checkout(State.AWAITING_PAYMENT, "OTHER_PROVIDER");
+    late.reservationExpiresAt = Instant.now().minusSeconds(1);
+    var service = persistence(order, late, new OrderEntry(), new ArrayList<>());
+    assertTrue(service.paymentNotification(order, true, Map.of("tr_amount", "12", "tr_paid", "12")));
+    assertEquals(State.REVIEW, late.state);
+    var issued = checkout(State.ISSUED, "OTHER_PROVIDER");
+    service = persistence(order, issued, new OrderEntry(), new ArrayList<>());
+    assertTrue(service.paymentNotification(order, false, Map.of()));
+    assertEquals(State.REVIEW, issued.state);
+    assertEquals(Order.Status.PROBLEM, order.getStatus());
   }
 
   @Test

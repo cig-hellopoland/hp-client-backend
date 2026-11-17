@@ -135,7 +135,14 @@ public class MarketSightEventRestService {
   @Path("/{id}/available-tickets")
   public AvailableTicketNumberAssociationORO checkAvailability(@PathParam("id") Long id,
       @QueryParam("date") @DateFormat final Date date) {
-    return service.checkAvailability(id, date, null);
+    var external = externalOptions.externalCheckout(id);
+    if (external == null) {
+      return service.checkAvailability(id, date, null);
+    }
+    var result = new AvailableTicketNumberAssociationORO(
+        new pl.hellopoland.dto.AvailableTicketNumberAssociationDTO());
+    result.externalCheckout = external;
+    return result;
   }
 
   @GET

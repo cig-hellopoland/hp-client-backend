@@ -240,7 +240,10 @@ public class OrderService extends ServiceSuperclass {
         return new TransactionCreated();
     }
 
-  public TransactionCreated openPaymentForExternalOrder(long orderId) {
+  public TransactionCreated openPaymentForExternalOrder(long orderId, boolean trial) {
+    if (trial && !tPayClient.usesSandbox()) {
+      throw new ConflictingException("Testowe zamówienie wymaga sandboxa TPay.");
+    }
     Order order = em.find(Order.class, orderId);
     if (order == null || !order.usesExternalTicketProvider() || order.getStatus() != Status.NEW
         || order.getTPayPaymentId() != null) {

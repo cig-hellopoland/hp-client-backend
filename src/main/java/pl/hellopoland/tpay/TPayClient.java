@@ -33,6 +33,10 @@ public class TPayClient extends ServiceSuperclass {
   private String notificationEmail = ServiceSuperclass.properties.getProperty("tpay.notification.email");
   private String redirectUrl = ServiceSuperclass.properties.getProperty("tpay.redirectUrl");
 
+  public boolean usesSandbox() {
+    return apiUrl != null && "https://openapi.sandbox.tpay.com".equals(apiUrl.replaceAll("/+$", ""));
+  }
+
   public TransactionCreated createTransaction(String description, String hash, String ackUrl, BigDecimal totalPrice,
                                               String email, String name, boolean widget) {
     try {
