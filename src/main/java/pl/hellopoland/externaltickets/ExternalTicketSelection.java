@@ -29,6 +29,19 @@ public class ExternalTicketSelection {
   protected ExternalTicketSelection() {
   }
 
+  public ExternalTicketSelection(String providerCode, String environment, String partnerRef,
+      String eventRef, String venueRef, String termRef, String placeRef, String variantRef, Instant entryAt) {
+    this.providerCode = providerCode;
+    this.environment = environment;
+    this.partnerRef = partnerRef;
+    this.eventRef = eventRef;
+    this.venueRef = venueRef;
+    this.termRef = termRef;
+    this.placeRef = placeRef;
+    this.variantRef = variantRef;
+    this.entryAt = entryAt;
+  }
+
   ExternalTicketSelection copy() {
     var copy = new ExternalTicketSelection();
     copy.providerCode = providerCode;

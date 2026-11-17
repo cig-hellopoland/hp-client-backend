@@ -50,19 +50,48 @@ public class BiledoTicketAdapter implements ExternalTicketAdapter {
 
   private Optional<BigDecimal> validatedCost(ExternalTicketSelection selection, Integer quantity) {
     JsonObject term = object(client.read("/term/" + uuid(selection.termRef())));
+    if (!sameTerm(selection, term)) {
+      return Optional.empty();
+    }
+    return eligibleVariant(term, selection.variantRef(), quantity)
+        .filter(variant -> variant.placeRefs().contains(selection.placeRef()))
+        .map(EligibleVariant::cost);
+  }
+
+  public Optional<DraftVariant> draftVariant(UUID partner, UUID event, UUID termRef, UUID variantRef) {
+    String environment = System.getenv("BILEDO_ENVIRONMENT");
+    JsonObject term = object(client.read("/term/" + termRef));
+    if (!matches(term, "partner_uuid", partner.toString())
+        || !matches(term, "event_uuid", event.toString())
+        || !matches(term, "uuid", termRef.toString())) {
+      return Optional.empty();
+    }
+    return eligibleVariant(term, variantRef.toString(), null)
+        .filter(variant -> variant.placeRefs().size() == 1)
+        .map(variant -> new DraftVariant(new ExternalTicketSelection(providerCode(), environment,
+            partner.toString(), event.toString(), optionalString(term, "venue_uuid"),
+            termRef.toString(), variant.placeRefs().getFirst(), variantRef.toString(), instant(term, "start")),
+            variant.name()));
+  }
+
+  private boolean sameTerm(ExternalTicketSelection selection, JsonObject term) {
+    return matches(term, "event_uuid", selection.eventRef())
+        && matches(term, "partner_uuid", selection.partnerRef())
+        && (selection.venueRef() == null || matches(term, "venue_uuid", selection.venueRef()))
+        && selection.entryAt().equals(instant(term, "start"));
+  }
+
+  private Optional<EligibleVariant> eligibleVariant(JsonObject term, String variantRef, Integer quantity) {
     Instant now = Instant.now();
     Instant entry = instant(term, "start");
     Instant from = instant(term, "available_from");
     Instant to = instant(term, "available_to");
     if (!bool(term, "available") || term.getInt("status", 1) != 1
-        || !matches(term, "event_uuid", selection.eventRef())
-        || !matches(term, "partner_uuid", selection.partnerRef())
-        || (selection.venueRef() != null && !matches(term, "venue_uuid", selection.venueRef()))
-        || entry == null || !entry.equals(selection.entryAt()) || !entry.isAfter(now)
+        || entry == null || !entry.isAfter(now)
         || (from != null && from.isAfter(now)) || (to != null && !to.isAfter(now))) {
       return Optional.empty();
     }
-    JsonObject event = object(client.read("/event/" + uuid(selection.eventRef())));
+    JsonObject event = object(client.read("/event/" + uuid(term.getString("event_uuid"))));
     if (JsonValue.FALSE.equals(event.get("available"))
         || (event.get("required_regulations_uuids") instanceof JsonArray rules && !rules.isEmpty())) {
       return Optional.empty();
@@ -74,23 +103,35 @@ public class BiledoTicketAdapter implements ExternalTicketAdapter {
     if (!bool(setup, "no_place_limit") || setup.getInt("seatplans_count", -1) != 0) {
       return Optional.empty();
     }
-    JsonObject place = find(client.read("/placesetup/" + setupId + "/place?limit=100"),
-        selection.placeRef());
-    if (place == null || place.getInt("type", 0) != 2
-        || JsonValue.FALSE.equals(place.get("available"))) {
-      return Optional.empty();
-    }
     JsonObject variant = find(client.read("/pricelist/" + uuid(term.getString("pricelist_uuid"))
-        + "/item"), selection.variantRef());
+        + "/item"), variantRef);
     if (variant == null || !quantityAllowed(variant, quantity)
         || !(variant.get("place_groups") instanceof JsonArray groups)
-        || groups.getValuesAs(JsonString.class).stream()
-            .noneMatch(group -> group.getString().equals(place.getString("placegroup_uuid", "")))) {
+        || !(variant.get("price") instanceof jakarta.json.JsonNumber price) || price.bigDecimalValue().signum() <= 0) {
       return Optional.empty();
     }
-    BigDecimal cost = variant.getJsonNumber("price").bigDecimalValue();
-    return cost.signum() > 0 ? Optional.of(cost) : Optional.empty();
+    var allowedGroups = groups.getValuesAs(JsonString.class).stream().map(JsonString::getString).toList();
+    var placeRefs = array(client.read("/placesetup/" + setupId + "/place?limit=100"))
+        .getValuesAs(JsonObject.class).stream()
+        .filter(place -> place.getInt("type", 0) == 2 && !JsonValue.FALSE.equals(place.get("available"))
+            && allowedGroups.contains(place.getString("placegroup_uuid", "")))
+        .map(place -> uuid(place.getString("uuid")))
+        .distinct().toList();
+    if (placeRefs.isEmpty()) {
+      return Optional.empty();
+    }
+    String name = optionalString(variant, "name");
+    return Optional.of(new EligibleVariant(name == null ? "Bilet" : name, price.bigDecimalValue(), placeRefs));
   }
+
+  private String optionalString(JsonObject object, String key) {
+    return object.get(key) instanceof JsonString value && !value.getString().isBlank()
+        ? value.getString() : null;
+  }
+
+  public record DraftVariant(ExternalTicketSelection selection, String name) {}
+
+  private record EligibleVariant(String name, BigDecimal cost, List<String> placeRefs) {}
 
   private boolean quantityAllowed(JsonObject variant, Integer quantity) {
     int minimum = positiveLimit(variant, "minimum_quantity", 1);

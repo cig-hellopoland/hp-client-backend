@@ -1,0 +1,82 @@
+package pl.hellopoland.externaltickets;
+
+import jakarta.annotation.security.RolesAllowed;
+import jakarta.ejb.Stateless;
+import jakarta.inject.Inject;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
+import jakarta.persistence.PersistenceContext;
+import pl.hellopoland.bo.Sight;
+import pl.hellopoland.bo.SightEvent;
+import pl.hellopoland.exception.conflict.ConflictingException;
+import pl.hellopoland.exception.notfound.ResourceNotFoundException;
+import pl.hellopoland.service.SightEventService;
+
+import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
+
+@Stateless
+@RolesAllowed({"root", "admin"})
+public class ExternalOfferDrafts {
+  @PersistenceContext
+  EntityManager em;
+  @Inject
+  SightEventService offers;
+
+  public Result addVariant(long sightId, String offerName, int priceMinor,
+      ExternalTicketSelection selection, String variantName) {
+    // Serialize imports for the same parent, including the first import with no offer yet.
+    Sight sight = em.find(Sight.class, sightId, LockModeType.PESSIMISTIC_WRITE);
+    if (sight == null) {
+      throw new ResourceNotFoundException();
+    }
+    if (!sight.isActive() || sight.getPartner() == null) {
+      throw new ConflictingException("Wybierz aktywny obiekt przypisany do partnera w HP.");
+    }
+    List<ExternalTicketOption> existing = em.createQuery("""
+        select opt from ExternalTicketOption opt, SightEvent offer
+        where offer.id = opt.offerId and offer.sight.id = :sightId
+          and offer.ticketProviderCode = :provider and opt.selection.providerCode = :provider
+          and opt.selection.environment = :environment and opt.selection.partnerRef = :partner
+          and opt.selection.eventRef = :event and coalesce(opt.selection.venueRef, '') = :venue
+          and offer.active = true
+        """, ExternalTicketOption.class)
+        .setParameter("sightId", sightId).setParameter("provider", selection.providerCode)
+        .setParameter("environment", selection.environment).setParameter("partner", selection.partnerRef)
+        .setParameter("event", selection.eventRef).setParameter("venue", Objects.toString(selection.venueRef, ""))
+        .getResultList();
+    var offerIds = existing.stream().map(opt -> opt.offerId).distinct().toList();
+    if (offerIds.size() > 1) {
+      throw new ConflictingException("To wydarzenie jest już powiązane z kilkoma ofertami obiektu.");
+    }
+    for (var opt : existing) {
+      if (selection.termRef.equals(opt.selection.termRef) && selection.variantRef.equals(opt.selection.variantRef)) {
+        if (!selection.placeRef.equals(opt.selection.placeRef) || !selection.entryAt.equals(opt.selection.entryAt)
+            || priceMinor != opt.retailPriceMinor) {
+          throw new ConflictingException("Ten wariant jest już zapisany z inną ceną, miejscem lub terminem.");
+        }
+        return new Result(opt.offerId, opt.id, false, false);
+      }
+    }
+
+    boolean createdOffer = offerIds.isEmpty();
+    SightEvent offer = createdOffer ? offers.createExternalDraft(sight, offerName, selection.providerCode)
+        : em.find(SightEvent.class, offerIds.getFirst(), LockModeType.PESSIMISTIC_WRITE);
+    if (offer == null || !offer.isActive() || offer.isPublished()
+        || !selection.providerCode.equals(offer.getTicketProviderCode())) {
+      throw new ConflictingException("Wariant można dodać z katalogu tylko do nieopublikowanej oferty dostawcy.");
+    }
+    var option = new ExternalTicketOption();
+    option.id = UUID.randomUUID();
+    option.offerId = offer.getId();
+    option.selection = selection.copy();
+    option.ticketName = variantName;
+    option.retailPriceMinor = priceMinor;
+    option.enabled = false;
+    em.persist(option);
+    return new Result(offer.getId(), option.id, createdOffer, true);
+  }
+
+  public record Result(long offerId, UUID ticketRef, boolean createdOffer, boolean createdVariant) {}
+}

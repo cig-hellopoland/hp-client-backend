@@ -1,5 +1,6 @@
 package pl.hellopoland.service;
 
+import jakarta.annotation.security.RolesAllowed;
 import org.apache.commons.lang3.tuple.ImmutablePair;
 import org.apache.commons.lang3.tuple.Pair;
 import pl.hellopoland.bo.*;
@@ -211,12 +212,42 @@ public class SightEventService extends ServiceSuperclass {
   public void delete(Long id) {
     SightEvent bo = get(id);
 
-    Partner partner = getOwningPartner(bo);
-    Portal hpt = getPortal("Hello Ticket Cloud");
-    HelloTicket helloTicket = new HelloTicket(hpt.getUrl());
-    helloTicket.deleteSightEvent(bo, partner.getHptToken());
+    if (bo.getTicketProviderCode() == null || TicketProvider.HELLOTICKET.equals(bo.getTicketProviderCode())) {
+      Partner partner = getOwningPartner(bo);
+      Portal hpt = getPortal("Hello Ticket Cloud");
+      HelloTicket helloTicket = new HelloTicket(hpt.getUrl());
+      helloTicket.deleteSightEvent(bo, partner.getHptToken());
+    } else {
+      bo.setAvailable(false);
+    }
 
     bo.setActive(false);
+  }
+
+  @RolesAllowed({"root", "admin"})
+  public SightEvent createExternalDraft(Sight sight, String name, String provider) {
+    if (provider == null || provider.isBlank() || TicketProvider.HELLOTICKET.equals(provider)) {
+      throw new ConflictingException("Wybierz dostawcę zewnętrznego.");
+    }
+    var dto = new SightEventDTO();
+    dto.name = name;
+    if (sight.getLocation() != null) {
+      dto.location = DtoMapper.getDTO(sight.getLocation());
+    }
+    validateSightEventTextLengths(dto);
+
+    var offer = new SightEvent();
+    DtoMapper.copy(dto, offer);
+    offer.setDefaultLanguage(LanguageVersion.PL_PL);
+    offer.setSight(sight);
+    offer.setPartner(sight.getPartner());
+    offer.setAgreements(new HashSet<>(sight.getAgreements()));
+    offer.setGeneralAdmission(false);
+    offer.setTicketProviderCode(provider);
+    em.persist(offer);
+    em.flush();
+    recreateSearchIndex(offer);
+    return translationService.createEntityLanguageVersion(offer, dto, LanguageVersion.PL_PL);
   }
 
   public SightEvent create(SightEventDTO dto, Partner partner) {

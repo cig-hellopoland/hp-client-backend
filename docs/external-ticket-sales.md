@@ -10,6 +10,14 @@ Zadanie dostawców zewnętrznych sprawdza aktywne warianty w `external_ticket_op
 
 ## Checkout i bilety
 
+### Zapis oferty roboczej w Helpdesku
+
+Administrator używa `POST /v1/helpdesk/integrations/biledo/drafts` z identyfikatorem obiektu HP, UUID partnera, wydarzenia, terminu i wariantu Biledo oraz nazwą oferty i ceną detaliczną w groszach. Backend odczytuje termin i cennik z Biledo. Zapisuje wyłącznie wariant z jednym pasującym miejscem nienumerowanym bez limitu. Oferta powstaje w HP pod istniejącym obiektem i jego partnerem. Ma status nieopublikowanej, a wariant zaczyna z wyłączoną sprzedażą.
+
+Ponowny zapis identycznego wariantu zwraca wcześniej nadaną referencję. Kolejny termin tego samego wydarzenia i miejsca można dodać do tej samej nieopublikowanej oferty. Zmiana ceny wcześniej zapisanego wariantu wymaga osobnej operacji edycji.
+
+### API sprzedażowe
+
 Ścieżki pilotażu są względne wobec `/v1/market`:
 
 - `GET /sight-events/{id}/external-ticket-options` zwraca `ticketRef`, `provider`, `entryAt`, `name` i `priceMinor`.
@@ -25,6 +33,6 @@ Gotowy bilet jest zapisany pod kluczem dostawca, środowisko i identyfikator bil
 
 1. W bazie HP wykonać `add_ticket_provider_dictionary.sql`, jeśli nie było wcześniej, następnie `add_external_ticket_sales.sql`.
 2. Udostępnić nowy backend HP. Sprzedaż Biledo jest domyślnie wyłączona. Adapter pozwala ją uruchomić tylko z `BILEDO_ENVIRONMENT=sandbox` i `BILEDO_ENABLE_SANDBOX_CHECKOUT=true`. Przed włączeniem użyć testowego konta TPay i skonfigurowanej testowej oferty. Wyłączenie flagi zamyka nowe zakupy. Zadania już zapisanych zamówień nadal mogą działać z właściwą konfiguracją dostawcy.
-3. Podpiąć formularz konfiguracji ofert w Helpdesku oraz checkout i stan realizacji w WordPressie. Dopiero po otrzymaniu biletu i sprawdzeniu go na czytniku można planować kolejny etap.
+3. W Helpdesku sprawdzić tworzenie oferty roboczej i dokończyć zarządzanie powiązaniami oraz uruchamianiem sprzedaży. Podpiąć checkout i stan realizacji w WordPressie. Przejść zakup od wyboru wariantu do odczytu biletu na czytniku.
 
 Adapter Biledo obsługuje w pilotażu jeden wariant terminu nienumerowanego bez limitu miejsc i bez dodatkowego regulaminu dostawcy. Trzeba potwierdzić w sandboxie działanie rezerwacji, termin jej ważności i format biletu zwracanego po rozliczeniu. Dotychczasowe zamówienie testowe 4016 zakończyło się statusem `ERROR ACCEPTING`.
