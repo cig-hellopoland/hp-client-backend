@@ -11,4 +11,6 @@ public class ExternalCheckoutRequest {
   public int priceMinor;
   public boolean acceptsTerms;
   public OrderDetails details;
+  public java.util.List<String> selectedPlaces;
+  public java.util.Map<String, String> acceptedRegulations;
 }

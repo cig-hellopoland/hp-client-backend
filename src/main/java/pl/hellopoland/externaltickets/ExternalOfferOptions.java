@@ -6,6 +6,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import pl.hellopoland.bo.SightEvent;
 import pl.hellopoland.bo.TicketProvider;
+import pl.hellopoland.exception.notfound.ResourceNotFoundException;
 
 import java.time.Instant;
 import java.util.Collection;
@@ -76,6 +77,19 @@ public class ExternalOfferOptions {
     return new OfferCheckoutView(offer.getTicketProviderCode(), options(offer));
   }
 
+  public ExternalTicketAdapter.PurchaseDetails purchaseDetails(UUID ticketRef) {
+    var option = em.find(ExternalTicketOption.class, ticketRef);
+    if (option == null || !option.enabled || !option.hasCurrentAvailability(Instant.now())) {
+      throw new ResourceNotFoundException();
+    }
+    var offer = em.find(SightEvent.class, option.offerId);
+    if (offer == null || !offer.isAccessible() || !offer.isAvailable()
+        || !option.selection.providerCode.equals(offer.getTicketProviderCode())) throw new ResourceNotFoundException();
+    return adapters.find(option.selection.providerCode)
+        .filter(adapter -> adapter.canSell(option.selection.environment)).orElseThrow(ResourceNotFoundException::new)
+        .purchaseDetails(option.selection);
+  }
+
   private List<TicketOptionView> options(SightEvent offer) {
     if (offer == null || !offer.isAccessible() || !offer.isAvailable()) {
       return List.of();
@@ -95,7 +109,7 @@ public class ExternalOfferOptions {
         .setParameter("freshSince", Instant.now().minus(ExternalTicketOption.MAX_SYNC_AGE))
         .getResultList().stream().filter(opt -> adapter.get().canSell(opt.selection.environment))
         .map(opt -> new TicketOptionView(opt.id, opt.selection.providerCode,
-            opt.selection.entryAt.toString(), opt.ticketName, opt.retailPriceMinor))
+            opt.selection.entryAt.toString(), opt.ticketName, opt.retailPriceMinor, opt.selection.numbered))
         .toList();
   }
 
@@ -119,7 +133,7 @@ public class ExternalOfferOptions {
   }
 
   public record TicketOptionView(UUID ticketRef, String provider, String entryAt,
-                                 String name, int priceMinor) {}
+                                 String name, int priceMinor, boolean numbered) {}
 
   public record OfferCheckoutView(String provider, List<TicketOptionView> options) {}
 }

@@ -8,6 +8,7 @@ import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import pl.hellopoland.externaltickets.ExternalCheckoutRequest;
 import pl.hellopoland.externaltickets.ExternalCheckoutTransactions;
+import pl.hellopoland.externaltickets.ExternalOfferOptions;
 import pl.hellopoland.rest.dto.OrderIRO;
 import pl.hellopoland.service.api.market.OrderServiceMarketAPI;
 
@@ -21,6 +22,14 @@ public class MarketOrderRestService {
   OrderServiceMarketAPI service;
   @Inject
   ExternalCheckoutTransactions externalCheckout;
+  @Inject
+  ExternalOfferOptions externalOptions;
+
+  @GET
+  @Path("/external-options/{ticketRef}")
+  public Response externalOptions(@PathParam("ticketRef") java.util.UUID ticketRef) {
+    return Response.ok(externalOptions.purchaseDetails(ticketRef)).header("Cache-Control", "no-store").build();
+  }
 
   @POST
   public RedirectUrl create(OrderIRO iro) {

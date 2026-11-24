@@ -23,6 +23,8 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 public class TPayClient extends ServiceSuperclass {
 
   private HttpClient httpClient = HttpClient.newHttpClient();
+  private final HttpClient refundClient = HttpClient.newBuilder()
+      .connectTimeout(java.time.Duration.ofSeconds(5)).followRedirects(HttpClient.Redirect.NEVER).build();
   //private ObjectMapper om = new ObjectMapper().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
   private ObjectMapper om = new ObjectMapper()
           .setSerializationInclusion(JsonInclude.Include.NON_NULL)
@@ -35,6 +37,91 @@ public class TPayClient extends ServiceSuperclass {
 
   public boolean usesSandbox() {
     return apiUrl != null && "https://openapi.sandbox.tpay.com".equals(apiUrl.replaceAll("/+$", ""));
+  }
+
+  public record Refund(String reference, String status, BigDecimal amount, String currency) {
+    public Refund {
+      if (reference == null || !reference.matches("[A-Za-z0-9_-]{1,255}") || status == null || status.isBlank()
+          || amount == null || amount.signum() <= 0 || currency == null) {
+        throw new IllegalArgumentException("Incomplete TPay refund response");
+      }
+    }
+  }
+
+  public java.util.List<Refund> sandboxRefunds(String transactionId) {
+    var result = new java.util.ArrayList<Refund>();
+    var references = new java.util.HashSet<String>();
+    int page = 1;
+    JsonNode response;
+    do {
+      response = sandboxRefundRequest("GET", "/transactions/" + refundIdentifier(transactionId)
+          + "/refunds?limit=100&page=" + page, null);
+      if (!transactionId.equals(response.path("transactionId").asText())) throw new IllegalStateException("Refund transaction mismatch");
+      for (String field : java.util.List.of("refundsList", "refundsCardsList", "refundsNoAccountList")) {
+        for (JsonNode item : response.path(field)) {
+          String reference = refundIdentifier(item.path("refundId").asText());
+          if (!references.add(reference)) throw new IllegalStateException("Repeated refund reference");
+          JsonNode refund = item.hasNonNull("status") ? item
+              : sandboxRefundRequest("GET", "/refunds/" + reference, null);
+          if (!reference.equals(refund.path("refundId").asText())) throw new IllegalStateException("Refund reference mismatch");
+          result.add(new Refund(refund.path("refundId").asText(), refund.path("status").asText(),
+              refund.path("amount").decimalValue(), refund.path("currency").asText()));
+        }
+      }
+      page++;
+      if (page > 100 && (page - 1) * 100L < response.path("total").asLong()) {
+        throw new IllegalStateException("Refund pagination limit exceeded");
+      }
+    } while ((page - 1) * 100L < response.path("total").asLong());
+    return result;
+  }
+
+  public Refund sandboxRefund(String transactionId, BigDecimal amount, java.util.Set<String> existing) {
+    if (amount == null || amount.signum() <= 0) throw new IllegalArgumentException("Invalid refund amount");
+    sandboxRefundRequest("POST", "/transactions/" + refundIdentifier(transactionId) + "/refunds",
+        om.createObjectNode().put("amount", amount));
+    var fresh = sandboxRefunds(transactionId).stream().filter(refund -> !existing.contains(refund.reference())
+        && "PLN".equals(refund.currency()) && amount.compareTo(refund.amount()) == 0).toList();
+    if (fresh.size() != 1) throw new IllegalStateException("Refund outcome needs reconciliation");
+    return fresh.getFirst();
+  }
+
+  private String refundIdentifier(String value) {
+    if (value == null || !value.matches("[A-Za-z0-9_-]{1,255}")) throw new IllegalArgumentException("Invalid payment reference");
+    return value;
+  }
+
+  JsonNode sandboxRefundRequest(String method, String path, JsonNode payload) {
+    if (!usesSandbox()) throw new IllegalStateException("External refunds require TPay sandbox");
+    try {
+      var request = HttpRequest.newBuilder(URI.create(apiUrl.replaceAll("/+$", "") + path))
+          .timeout(java.time.Duration.ofSeconds(15)).header("Authorization", "Bearer " + sandboxRefundToken())
+          .header("Content-Type", "application/json")
+          .method(method, payload == null ? HttpRequest.BodyPublishers.noBody()
+              : HttpRequest.BodyPublishers.ofString(payload.toString()));
+      var response = refundClient.send(request.build(), HttpResponse.BodyHandlers.ofString());
+      if (response.statusCode() < 200 || response.statusCode() >= 300) throw new IllegalStateException("TPay refund HTTP " + response.statusCode());
+      JsonNode data = om.readTree(response.body());
+      if (!java.util.Set.of("success", "pending").contains(data.path("result").asText())) {
+        throw new IllegalStateException("TPay refund rejected");
+      }
+      return data;
+    } catch (InterruptedException failure) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException("TPay refund interrupted", failure);
+    } catch (IOException failure) { throw new IllegalStateException("TPay refund communication failed", failure); }
+  }
+
+  private String sandboxRefundToken() throws IOException, InterruptedException {
+    String basic = Base64.toBase64String((clientId + ":" + clientSecret).getBytes(StandardCharsets.UTF_8));
+    var request = HttpRequest.newBuilder(URI.create(apiUrl.replaceAll("/+$", "") + "/oauth/auth"))
+        .timeout(java.time.Duration.ofSeconds(15)).header("Authorization", "Basic " + basic)
+        .POST(HttpRequest.BodyPublishers.noBody()).build();
+    var response = refundClient.send(request, HttpResponse.BodyHandlers.ofString());
+    if (response.statusCode() != 200) throw new IllegalStateException("TPay refund authentication failed");
+    String token = om.readTree(response.body()).path("access_token").asText();
+    if (token.isBlank()) throw new IllegalStateException("TPay refund token missing");
+    return token;
   }
 
   public TransactionCreated createTransaction(String description, String hash, String ackUrl, BigDecimal totalPrice,
@@ -126,15 +213,12 @@ public class TPayClient extends ServiceSuperclass {
 
         HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
 
-        // KLUCZ: widzimy co naprawdę zwraca TPay
         System.out.println("TPAY /oauth/auth status=" + response.statusCode());
-        System.out.println("TPAY /oauth/auth body=" + response.body());
 
         JsonNode responseJson = om.readTree(response.body());
         JsonNode token = responseJson.get("access_token");
         if (token == null || token.isNull()) {
-            throw new RuntimeException("TPAY oauth missing access_token; status=" + response.statusCode()
-                    + "; body=" + response.body());
+            throw new RuntimeException("TPAY oauth missing access_token; status=" + response.statusCode());
         }
         return token.textValue();
     }

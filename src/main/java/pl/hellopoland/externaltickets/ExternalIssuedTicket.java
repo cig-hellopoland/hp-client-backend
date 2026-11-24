@@ -26,6 +26,10 @@ public class ExternalIssuedTicket {
   Long orderId;
   @Column(name = "access_code", nullable = false)
   String accessCode;
+  @Column(name = "provider_status", nullable = false)
+  String providerStatus = "sold";
+  @Column(name = "seat_label", columnDefinition = "text")
+  String seatLabel;
 
   public static class Key implements Serializable {
     String providerCode;

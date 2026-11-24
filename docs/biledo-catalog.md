@@ -22,6 +22,8 @@ Brak konfiguracji daje HTTP 503. Błędy połączenia oraz nieoczekiwane odpowie
 
 Listy zwracają `items`, a strony również `page`, `pageSize`, `hasMore` oraz `total`, jeśli Biledo podało łączną liczbę rekordów. Parametr `page` zaczyna się od 1. Cena `price` w cenniku oznacza koszt B2B. Flaga `available` to stan w katalogu Biledo, nie liczba wolnych miejsc.
 
+Cennik zawiera `choices`: grupy miejsc numerowanych lub konkretne pule nienumerowane. Miejsca są odczytywane ze wszystkich stron katalogu. Dla limitowanych/numerowanych ofert dopasowanie grupy wymaga aktualnego odczytu miejsc dla terminu; awaria tego odczytu blokuje import takiego wariantu. Operator sam wybiera pozycję do importu. System nie dopisuje kolejnych terminów ani nie publikuje oferty w tle. Regularnie sprawdzana jest wyłącznie dostępność zapisanych wariantów.
+
 ## Słownik dostawców
 
 Przed wdrożeniem backendu należy wykonać migrację `src/main/resources/sql/add_ticket_provider_dictionary.sql` w bazie HP. Tworzy tabelę `ticket_provider` z kodami `HELLOTICKET` i `BILEDO` oraz klucz obcy `sightevent.ticket_provider_code`. Oznacza istniejące oferty, których `portal_id` wskazuje na portal HelloTicket. Oferty bez takiego powiązania zachowują brak kodu i wymagają sprawdzenia przed przełączeniem synchronizacji. Nowa oferta tworzona dotychczasową ścieżką otrzymuje `HELLOTICKET`.

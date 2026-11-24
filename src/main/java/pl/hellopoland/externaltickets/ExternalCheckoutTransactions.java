@@ -41,6 +41,11 @@ public class ExternalCheckoutTransactions extends ServiceSuperclass {
     if (!validRequest(request)) {
       throw new ConflictingException("Wybierz bilet i podaj poprawne dane kupującego.");
     }
+    ExternalPurchaseData purchase;
+    try { purchase = new ExternalPurchaseData(request.selectedPlaces, request.acceptedRegulations); }
+    catch (IllegalArgumentException | NullPointerException failure) {
+      throw new ConflictingException("Sprawdź wybrane miejsca i akceptację regulaminów.");
+    }
     var user = getLoggedUser();
     var previous = em.createQuery("from ExternalCheckout where requestKey = :key", ExternalCheckout.class)
         .setParameter("key", request.requestKey).getResultList().stream().findFirst();
@@ -48,6 +53,7 @@ public class ExternalCheckoutTransactions extends ServiceSuperclass {
       var checkout = previous.get();
       var order = em.find(Order.class, checkout.orderId);
       if (!checkout.optionId.equals(request.ticketRef) || checkout.quantity != request.quantity
+          || !ExternalPurchaseData.fromJson(checkout.purchaseData).json().equals(purchase.json())
           || checkout.retailTotalMinor != (long) request.priceMinor * request.quantity
           || !Objects.equals(order.getDetails().getEmail(), request.details.getEmail())
           || !Objects.equals(order.getUser() == null ? null : order.getUser().getId(),
@@ -70,6 +76,8 @@ public class ExternalCheckoutTransactions extends ServiceSuperclass {
             .filter(adapter -> adapter.canSell(option.selection.environment)).isEmpty()) {
       throw new ConflictingException("Wybrana oferta jest niedostępna w sprzedaży.");
     }
+    var purchaseDetails = adapters.find(option.selection.providerCode).orElseThrow().purchaseDetails(option.selection);
+    validatePurchase(option.selection, request.quantity, purchase, purchaseDetails);
     long total = (long) option.retailPriceMinor * request.quantity;
     if (total <= 0 || total > Integer.MAX_VALUE) {
       throw new ConflictingException("Nieprawidłowa kwota zamówienia.");
@@ -107,6 +115,18 @@ public class ExternalCheckoutTransactions extends ServiceSuperclass {
     checkout.requestKey = request.requestKey;
     checkout.optionId = option.id;
     checkout.selection = option.selection.copy();
+    var documents = jakarta.json.Json.createArrayBuilder();
+    var labels = jakarta.json.Json.createObjectBuilder();
+    purchaseDetails.seats().stream().filter(seat -> purchase.places().contains(seat.reference()))
+        .forEach(seat -> labels.add(seat.reference(), seat.label()));
+    purchaseDetails.regulations().forEach(rule -> documents.add(jakarta.json.Json.createObjectBuilder()
+        .add("reference", rule.reference()).add("version", rule.version())
+        .add("title", rule.title()).add("content", rule.content()).add("url", Objects.toString(rule.url(), ""))));
+    try (var reader = jakarta.json.Json.createReader(new java.io.StringReader(purchase.json()))) {
+      checkout.purchaseData = jakarta.json.Json.createObjectBuilder(reader.readObject())
+          .add("regulationDocuments", documents).add("seatLabels", labels).build().toString();
+    }
+    checkout.acceptedAt = Instant.now();
     checkout.quantity = request.quantity;
     checkout.retailTotalMinor = (int) total;
     checkout.state = State.QUOTE;
@@ -220,6 +240,7 @@ public class ExternalCheckoutTransactions extends ServiceSuperclass {
     }
     Instant now = Instant.now();
     if (!success) {
+      if (checkout.state == State.REFUND_PENDING || checkout.state == State.REFUNDED) return true;
       checkout.reviewReason = "CHARGEBACK";
       finish(order, checkout, State.REVIEW, now);
       return true;
@@ -272,6 +293,7 @@ public class ExternalCheckoutTransactions extends ServiceSuperclass {
       ticket.ticketRef = item.reference();
       ticket.orderId = current.orderId;
       ticket.accessCode = item.accessCode();
+      ticket.seatLabel = item.seatLabel();
       em.persist(ticket);
     }
     // The existing customer ticket view reads this projection.
@@ -313,6 +335,19 @@ public class ExternalCheckoutTransactions extends ServiceSuperclass {
       return new BigDecimal(value).movePointRight(2).intValueExact();
     } catch (ArithmeticException exception) {
       return null;
+    }
+  }
+
+  static void validatePurchase(ExternalTicketSelection selection, int quantity, ExternalPurchaseData purchase,
+      ExternalTicketAdapter.PurchaseDetails details) {
+    var required = new java.util.TreeMap<String, String>();
+    details.regulations().forEach(rule -> required.put(rule.reference(), rule.version()));
+    var seats = details.seats().stream().map(ExternalTicketAdapter.Seat::reference).toList();
+    if (quantity < details.minimumQuantity() || quantity > details.maximumQuantity()
+        || !required.equals(purchase.acceptedRegulations())
+        || (selection.numbered && (purchase.places().size() != quantity || !seats.containsAll(purchase.places())))
+        || (!selection.numbered && !purchase.places().isEmpty())) {
+      throw new ConflictingException("Dostępność, miejsca lub regulaminy uległy zmianie. Odśwież wybór biletu.");
     }
   }
 

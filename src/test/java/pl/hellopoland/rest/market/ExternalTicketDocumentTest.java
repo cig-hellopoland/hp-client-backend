@@ -21,10 +21,11 @@ public class ExternalTicketDocumentTest {
   public void qrPreservesTheCodeExactlyAndOfferNameIsEscaped() throws Exception {
     String code = "0000123456789012";
     var document = new ExternalTicketDelivery.TicketDocument("<Muzeum>", "Normalny",
-        Instant.parse("2027-01-01T10:00:00Z"), List.of(code));
+        Instant.parse("2027-01-01T10:00:00Z"), List.of(code), java.util.Map.of(code, "Rząd 1, miejsce <2>"));
     String html = new ExternalTicketDocumentRestService().render(document);
     assertTrue(html.contains("&lt;Muzeum&gt;"));
     assertFalse(html.contains("<Muzeum>"));
+    assertTrue(html.contains("Rząd 1, miejsce &lt;2&gt;"));
     var data = Pattern.compile("data:image/png;base64,([a-zA-Z0-9+/=]+)").matcher(html);
     assertTrue(data.find());
     var png = ImageIO.read(new ByteArrayInputStream(Base64.getDecoder().decode(data.group(1))));

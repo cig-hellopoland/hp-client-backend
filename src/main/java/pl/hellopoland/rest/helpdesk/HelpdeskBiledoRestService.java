@@ -148,9 +148,10 @@ public class HelpdeskBiledoRestService {
       return error(400, "Podaj obiekt HP, nazwę oferty, wariant i dodatnią cenę detaliczną.");
     }
     try {
-      var variant = adapter.draftVariant(request.partner, request.event, request.term, request.variant);
+      var variant = adapter.draftVariant(request.partner, request.event, request.term, request.variant,
+          request.placeGroup, request.place);
       if (variant.isEmpty()) {
-        return error(409, "Wariant nie pasuje do wybranego terminu lub zakresu pilotażu Biledo.");
+        return error(409, "Wybierz grupę lub miejsce zgodne z wariantem i terminem Biledo.");
       }
       var item = variant.get();
       if (item.name().length() > 255) {
@@ -174,6 +175,8 @@ public class HelpdeskBiledoRestService {
     public UUID event;
     public UUID term;
     public UUID variant;
+    public UUID placeGroup;
+    public UUID place;
     public String offerName;
     public int retailPriceMinor;
   }

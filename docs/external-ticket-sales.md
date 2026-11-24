@@ -4,6 +4,8 @@ Wybór ścieżki opiera się na kodzie z `ticket_provider`. `HELLOTICKET` zachow
 
 ## Synchronizacja
 
+Import katalogu i decyzja o publikacji należą wyłącznie do operatora. Nie ma zadania zakładającego partnerów, obiekty, oferty ani nowe terminy z Biledo. Harmonogram poniżej sprawdza dostępność już ręcznie zapisanych wariantów; nie importuje katalogu i nie włącza sprzedaży.
+
 Zadanie HT pobiera wyłącznie oferty oznaczone `HELLOTICKET` i sprawdza ten sam kod w zapisie dostępności. Odczyt kalendarza i pul HT także pomija pozostałe oferty.
 
 Zadanie dostawców zewnętrznych sprawdza aktywne warianty w `external_ticket_option` u adaptera odpowiadającego ofercie. Aktualizuje dostępność tylko dla tej oferty i tego kodu. Brak aktualnego wariantu, konfiguracji lub odpowiedzi wymaganej do sprzedaży powoduje niedostępność. Wynik odczytu starszy niż 10 minut wymaga odświeżenia przed pokazaniem wariantu i rozpoczęciem zakupu. Harmonogram odczytu działa co 5 minut. Termin, miejsce i wariant pozostają referencjami dostawcy, a cena detaliczna jest wartością HP w groszach.
@@ -12,22 +14,40 @@ Zadanie dostawców zewnętrznych sprawdza aktywne warianty w `external_ticket_op
 
 ### Zapis oferty roboczej w Helpdesku
 
-Administrator używa `POST /v1/helpdesk/integrations/biledo/drafts` z identyfikatorem obiektu HP, UUID partnera, wydarzenia, terminu i wariantu Biledo oraz nazwą oferty i ceną detaliczną w groszach. Backend odczytuje termin i cennik z Biledo. Zapisuje wyłącznie wariant z jednym pasującym miejscem nienumerowanym bez limitu. Oferta powstaje w HP pod istniejącym obiektem i jego partnerem. Ma status nieopublikowanej, a wariant zaczyna z wyłączoną sprzedażą.
+Administrator używa `POST /v1/helpdesk/integrations/biledo/drafts` z identyfikatorem obiektu HP, UUID partnera, wydarzenia, terminu i wariantu Biledo oraz nazwą oferty i ceną detaliczną w groszach. Dla wielu grup wybiera `placeGroup`, dla puli nienumerowanej także `place`. Backend odczytuje termin, cennik, strukturę miejsc i wymagane regulaminy. Obsługuje pule bez limitu, pule limitowane i grupy miejsc numerowanych. Dla pul limitowanych i numerowanych grupa pochodzi z aktualnego `/term/{uuid}/place`. Oferta powstaje w HP pod istniejącym obiektem i jego partnerem. Ma status nieopublikowanej, a wariant zaczyna z wyłączoną sprzedażą.
 
-Ponowny zapis identycznego wariantu zwraca wcześniej nadaną referencję. Kolejny termin tego samego wydarzenia i miejsca można dodać do tej samej nieopublikowanej oferty. Istniejąca oferta wybrana do powiązania musi mieć tego samego dostawcę i obiekt. W zakładce integracji można utworzyć lub przypiąć partnera i obiekt, wczytać zapisane warianty, edytować ceny, włączać warianty oraz sprawdzać wynik synchronizacji. Publikacja oferty wymaga opublikowanego obiektu i co najmniej jednego włączonego, przyszłego wariantu. Katalog publiczny pokazuje warianty po potwierdzeniu dostępności przez synchronizację.
+Ponowny zapis identycznego wariantu zwraca wcześniej nadaną referencję. Kolejny termin tego samego wydarzenia i miejsca można ręcznie dodać do tej samej oferty, również już opublikowanej; nowy wariant nadal ma wyłączoną sprzedaż. Zmiana zasad limitowania przy ponownym imporcie wyłącza wariant do ponownego zatwierdzenia. Istniejąca oferta wybrana do powiązania musi mieć tego samego dostawcę i obiekt. W zakładce integracji można utworzyć lub przypiąć partnera i obiekt, wczytać zapisane warianty, edytować ceny, włączać warianty oraz sprawdzać wynik synchronizacji. Publikacja oferty wymaga opublikowanego obiektu i co najmniej jednego włączonego, przyszłego wariantu. Katalog publiczny pokazuje warianty po potwierdzeniu dostępności przez synchronizację.
 
 ### API sprzedażowe
 
 Ścieżki pilotażu są względne wobec `/v1/market`:
 
-- `GET /sight-events/{id}/external-ticket-options` zwraca `ticketRef`, `provider`, `entryAt`, `name` i `priceMinor`.
-- `POST /orders/external` przyjmuje jeden wariant z polami `ticketRef`, `requestKey` (UUID do ponowienia żądania), `quantity`, `priceMinor`, `acceptsTerms` i `details` z danymi kupującego. Odpowiedź HTTP 202 zawiera `orderHash` i `checkoutStatus`.
+- `GET /sight-events/{id}/external-ticket-options` zwraca `ticketRef`, `provider`, `entryAt`, `name`, `priceMinor` i `numbered`.
+- `GET /orders/external-options/{ticketRef}` zwraca aktualne `minimumQuantity`, `maximumQuantity`, listę miejsc `seats` oraz regulaminów `regulations` z referencją i skrótem wersji.
+- `POST /orders/external` przyjmuje jeden wariant z polami `ticketRef`, `requestKey` (UUID do ponowienia żądania), `quantity`, `priceMinor`, `acceptsTerms` i `details` z danymi kupującego. Dodatkowo `selectedPlaces` wskazuje wybrane miejsca, a `acceptedRegulations` mapuje UUID regulaminów na zaakceptowane skróty wersji. Odpowiedź HTTP 202 zawiera `orderHash` i `checkoutStatus`.
 - `GET /orders/external/{hash}` zwraca stan realizacji i udostępnia `redirectUrl`, gdy rezerwacja pozwala rozpocząć płatność.
 - TPay przesyła podpisane powiadomienie na istniejący adres `POST /orders/{hash}/ackPayment`. Backend weryfikuje transakcję, kwotę oczekiwaną i wpłaconą oraz PLN, jeśli powiadomienie podaje walutę. [Dokumentacja powiadomień TPay](https://docs-api.tpay.com/pl/webhooks/)
 
 Zapisujemy dostawcę i referencje na zamówieniu przed rezerwacją. Kolejka zapisuje etapy wyceny, rezerwacji, płatności, rozliczenia u dostawcy i pobrania biletów. Przy niejednoznacznym wyniku zlecenia, wygaśnięciu rezerwacji po wpłacie lub innej wpłaconej kwocie zamówienie trafia do `REVIEW`. System nie ponawia automatycznie zakupu, który mógł się już wykonać. Ponowienie powiadomienia o tej samej wpłacie korzysta z istniejącego stanu.
 
 Gotowy bilet jest zapisany pod kluczem dostawca, środowisko i identyfikator biletu. Kod wejścia przechowujemy jako tekst. Po zapisaniu kompletu rejestr wystawia tę samą wartość w istniejącym widoku „Moje bilety”. Status HP zmienia się na potwierdzony po zapisie biletów. Kupujący dostaje e-mailem prywatny adres dokumentu do wydruku z kodem QR. Działa on dla zakupu gościa. Helpdesk pokazuje stan realizacji i wysyłki, a kopię wysyła na adres podany w zamówieniu. Adres biletu pozostaje identyczny przy ponownej wysyłce. Po zweryfikowanym powiadomieniu TPay o chargebacku zamówienie trafia do weryfikacji, a adres dokumentu przestaje otwierać bilet.
+
+### Miejsca, limity i regulaminy
+
+Jeden zakup obejmuje jeden termin, wariant cennika i grupę/pulę, maksymalnie 20 biletów. Miejsca numerowane wybieramy z listy opisanej sektorem, rzędem i numerem; graficzny plan SVG i koszyk z kilkoma wariantami nie należą do tego zakresu. Wybór i opisy miejsc zapisujemy przed rezerwacją. Rejestracja sprawdza komplet i zgodność zwróconych miejsc. Dokument i „Moje bilety” pokazują zapamiętane oznaczenia przy oryginalnych kodach Biledo.
+
+Backend sprawdza limity cennika i bieżącą dostępność. Zapisuje identyfikatory oraz wersje zaakceptowanych regulaminów, czas akceptacji, tekst i adres PDF. Zmiana wersji blokuje zakup do ponownej akceptacji. Tekst dostawcy wyświetlamy bez wykonywania HTML. Dla limitowanych pul i miejsc numerowanych najpierw blokujemy miejsca przez `/cart/unnumbered` lub `/cart/numbered`, sprawdzamy koszyk i przekazujemy jego UUID w zamówieniu. UUID koszyka jest utrwalonym `requestKey`. Błąd blokady przed wysłaniem zamówienia wywołuje zwolnienie koszyka. Po niejednoznacznej odpowiedzi `PUT /order` nie zwalniamy go i nie ponawiamy zakupu; wymaga uzgodnienia, a blokada ma własny czas wygaśnięcia.
+
+### Zwroty zlecane przez operatora — tylko sandbox
+
+- `GET /v1/helpdesk/integrations/external/orders/{hash}/tickets` pokazuje bilety i stan ich zwrotów.
+- `POST /.../{hash}/tickets/{ticketRef}/refund` przyjmuje `note`. Zapisuje jedno zlecenie na bilet, autora i detaliczną kwotę zwrotu. Ponowienie zwraca to samo zlecenie.
+- Kolejka zgłasza zwrot biletu w Biledo i oczekuje na `refund_confirmed`. Samo HTTP 200 oznacza zgłoszenie. Zgodnie z API Biledo zwrot podlega warunkom dostawcy, np. odwołaniu lub istotnej zmianie terminu.
+- Dopiero po potwierdzeniu zwrotu biletu HP usuwa jego kod z widoku kupującego i zleca częściowy zwrot tej samej ceny detalicznej przez TPay sandbox. Pozostałe bilety zachowują ważność. Po zwrocie wszystkich biletów zamówienie jest anulowane, checkout przechodzi przez `REFUND_PENDING` do `REFUNDED` po zakończeniu wszystkich płatności zwrotnych. Historia kwot zakupu i rejestr biletów pozostają zachowane.
+- Wynik TPay `done` albo kartowe `authorized` kończy zwrot. `pending` i inne stany oczekujące są odpytywane. Odmowa, przerwane przetwarzanie lub niejasna odpowiedź trafiają do `REVIEW`. Flaga próby płatniczej jest zatwierdzana przed wysłaniem żądania: nie ponawiamy automatycznie niejednoznacznego zwrotu pieniędzy.
+- `POST /.../{hash}/refunds/{id}/check` odczytuje stan. Operator może podać istniejące `paymentReference`, aby powiązać zwrot po utraconej odpowiedzi. Backend sprawdza transakcję TPay, kwotę i walutę oraz potwierdzenie Biledo. Przycisk nie tworzy kolejnego zwrotu TPay.
+
+Zlecenie wymaga opłaconego, wydanego zamówienia sandbox. Proces wymaga równocześnie konfiguracji TPay sandbox. Chargeback wstrzymuje automatyczne rozliczenie. Nie ma ścieżki produkcyjnych zwrotów ani samodzielnego zwrotu klienta. Opłacone zamówienie bez wydanego biletu pozostaje w procedurze odzyskania i ręcznego wyjaśnienia. [API zwrotów TPay](https://api.tpay.com/), [opis zwrotów](https://docs-api.tpay.com/en/refunds/).
 
 ### Wyjaśnianie opłaconego zamówienia
 
@@ -37,8 +57,8 @@ Chargeback, niezgodna kwota wpłaty i historyczny stan weryfikacji bez znanej pr
 
 ## Wdrożenie testowe
 
-1. W bazie HP wykonać w kolejności `add_ticket_provider_dictionary.sql`, `add_external_ticket_sales.sql`, `add_external_catalog_links.sql`, `add_external_ticket_delivery.sql` i `add_external_checkout_review.sql`. Migracje można ponowić.
+1. W bazie HP wykonać w kolejności `add_ticket_provider_dictionary.sql`, `add_external_ticket_sales.sql`, `add_external_catalog_links.sql`, `add_external_ticket_delivery.sql`, `add_external_checkout_review.sql` i `add_biledo_extended_sales.sql`. Ostatnia dodaje parametry miejsc, akceptację regulaminów i historię zwrotów. Migracje można ponowić.
 2. Udostępnić backend HP, a następnie Helpdesk i WordPress. Sprzedaż Biledo jest domyślnie wyłączona. Adapter pilotażu używa `BILEDO_ENVIRONMENT=sandbox` i `BILEDO_ENABLE_SANDBOX_CHECKOUT=true`. Testowe zamówienie tworzy transakcję tylko przy adresie `https://openapi.sandbox.tpay.com`. Na TST ustawić odrębne dane konta TPay i przekierowanie poczty do skrzynki testowej. [Środowiska TPay](https://docs-api.tpay.com/pl/first-steps/environments/)
 3. W Helpdesku przygotować ofertę pod testowym obiektem. Włączyć wariant, opublikować ofertę i poczekać na potwierdzenie synchronizacji. Przejść zakup gościa i użytkownika od wyboru wariantu do odebrania biletu oraz skanu dokumentu. Sprawdzić także zakup HelloTicket, ponowioną wpłatę, wygaśnięcie rezerwacji, zwrot i ponowną wysyłkę.
 
-Adapter Biledo obsługuje w pilotażu jeden wariant terminu nienumerowanego bez limitu miejsc i bez dodatkowego regulaminu dostawcy. Zamówienia testowe 4016–4018 zakończyły się statusem `ERROR ACCEPTING`. Próba 24.11.2026 zakończyła się tak samo. Zamówienie 4019 ma UUID `905187bb-d101-49c4-a306-a62b79d10607`, status 3 i brak `duedate`. Biledo musi potwierdzić przyczynę odrzucenia albo wskazać działający termin testowy. Rezerwacja, rozliczenie i skan rzeczywistego biletu Biledo pozostają do potwierdzenia. Obsługę zwrotu opłaconego biletu w Biledo i zwrotu pieniędzy w TPay trzeba odebrać na TST.
+Rozszerzony adapter i zwroty sprawdzono lokalnie na kontrolowanych odpowiedziach API. Zamówienia testowe 4016–4018 zakończyły się statusem `ERROR ACCEPTING`. Próba 24.11.2026 zakończyła się tak samo. Zamówienie 4019 ma UUID `905187bb-d101-49c4-a306-a62b79d10607`, status 3 i brak `duedate`. Biledo musi potwierdzić przyczynę odrzucenia albo wskazać działający termin testowy. Limitowane odczyty miejsc i blokady także wcześniej zwracały błędy 500. Rezerwacja, rozliczenie, skan oraz rzeczywisty zwrot Biledo → TPay pozostają do odbioru na TST po naprawie sandboxa. W tym rozszerzeniu nie wykonano nowych zewnętrznych zakupów ani zwrotów.

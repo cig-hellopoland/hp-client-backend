@@ -11,7 +11,7 @@ import java.util.UUID;
 public class ExternalCheckout {
   enum State {
     QUOTE, RESERVE, WAITING_RESERVATION, OPEN_PAYMENT, AWAITING_PAYMENT, PAID,
-    WAITING_TICKETS, FETCH_TICKETS, ISSUED, REJECTED, EXPIRED, REVIEW
+    WAITING_TICKETS, FETCH_TICKETS, ISSUED, REJECTED, EXPIRED, REVIEW, REFUND_PENDING, REFUNDED
   }
 
   @Id
@@ -50,6 +50,10 @@ public class ExternalCheckout {
   boolean processing;
   @Column(name = "review_reason", length = 64)
   String reviewReason;
+  @Column(name = "purchase_data", columnDefinition = "text")
+  String purchaseData;
+  @Column(name = "accepted_at")
+  Instant acceptedAt;
   @Column(name = "delivery_token")
   UUID deliveryToken;
   @Column(name = "delivery_attempted_at")

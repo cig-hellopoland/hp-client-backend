@@ -50,6 +50,7 @@ public class ExternalTicketDocumentRestService {
         .append(DateTimeFormatter.ofPattern("dd.MM.uuuu HH:mm").withZone(ZoneId.of("Europe/Warsaw"))
             .format(document.entry())).append("</p>");
     for (String code : document.codes()) {
+      if (document.labels().containsKey(code)) html.append("<p>").append(escape(document.labels().get(code))).append("</p>");
       html.append("<figure><img width=\"240\" height=\"240\" alt=\"Kod QR biletu\" src=\"data:image/png;base64,")
           .append(qr(code)).append("\"><figcaption>").append(escape(code)).append("</figcaption></figure>");
     }

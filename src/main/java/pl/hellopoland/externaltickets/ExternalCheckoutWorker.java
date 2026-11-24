@@ -53,7 +53,7 @@ public class ExternalCheckoutWorker {
         transactions.fail(work, "PROVIDER_PAYMENT_UNCONFIRMED");
         return;
       }
-      var tickets = adapter.fetchTickets(work.providerOrderRef, work.selection);
+      var tickets = adapter.fetchTickets(work.providerOrderRef, work.selection, ExternalPurchaseData.fromJson(work.purchaseData));
       transactions.complete(work, State.ISSUED, null, null, null, null, tickets);
     } catch (RuntimeException failure) {
       transactions.fail(work, "RECONCILIATION_FAILED");
@@ -69,7 +69,7 @@ public class ExternalCheckoutWorker {
         .filter(provider -> provider.canRead(work.selection.environment)).orElseThrow();
     switch (work.state) {
       case QUOTE -> {
-        var unitCost = adapter.quote(work.selection, work.quantity);
+        var unitCost = adapter.quote(work.selection, work.quantity, ExternalPurchaseData.fromJson(work.purchaseData));
         if (unitCost.isEmpty()) {
           transition(work, State.REJECTED);
           return;
@@ -79,7 +79,8 @@ public class ExternalCheckoutWorker {
         transactions.complete(work, State.RESERVE, total, null, null, null, null);
       }
       case RESERVE -> {
-        String reference = adapter.reserve(work.selection, work.quantity, work.providerTotal);
+        String reference = adapter.reserve(work.selection, work.quantity, work.providerTotal,
+            ExternalPurchaseData.fromJson(work.purchaseData), work.requestKey);
         if (reference == null || reference.isBlank() || reference.length() > 255) {
           throw new IllegalArgumentException("Missing provider order reference");
         }
@@ -90,7 +91,7 @@ public class ExternalCheckoutWorker {
       case PAID -> settle(work, adapter);
       case WAITING_TICKETS -> waitForTickets(work, adapter);
       case FETCH_TICKETS -> {
-        var tickets = adapter.fetchTickets(work.providerOrderRef, work.selection);
+        var tickets = adapter.fetchTickets(work.providerOrderRef, work.selection, ExternalPurchaseData.fromJson(work.purchaseData));
         transactions.complete(work, State.ISSUED, null, null, null, null, tickets);
       }
       default -> throw new IllegalStateException("Unexpected checkout state");

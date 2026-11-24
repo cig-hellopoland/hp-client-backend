@@ -24,6 +24,8 @@ public class OrderServiceMarketAPI {
 
   @Inject
   OrderService service;
+  @Inject
+  pl.hellopoland.externaltickets.ExternalTicketDelivery externalTickets;
 
   @PermitAll
   public String create(OrderIRO iro) {
@@ -63,7 +65,12 @@ public class OrderServiceMarketAPI {
   @RolesAllowed("user")
   public OrderDateEntryORO getTicketGroup(Long id) {
     OrderDateEntry bo = service.getOrderDateEntryForLoggedUser(id);
-    return new OrderDateEntryORO(bo);
+    var result = new OrderDateEntryORO(bo);
+    if (bo.getSightEntry().getOrder().usesExternalTicketProvider()) {
+      var labels = externalTickets.labels(bo.getSightEntry().getOrder().getId());
+      result.entries.forEach(entry -> entry.ticketLabels = labels);
+    }
+    return result;
   }
 
   @RolesAllowed("user")

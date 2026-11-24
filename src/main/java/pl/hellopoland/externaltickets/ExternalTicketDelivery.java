@@ -67,14 +67,23 @@ public class ExternalTicketDelivery extends ServiceSuperclass {
         """, ExternalCheckout.class).setParameter("token", token).setParameter("issued", ISSUED)
         .getResultList().stream().findFirst().orElseThrow(ResourceNotFoundException::new);
     var entry = em.find(OrderEntry.class, checkout.orderEntryId);
-    var codes = em.createQuery("""
-        select t.accessCode from ExternalIssuedTicket t where t.orderId = :id order by t.ticketRef
-        """, String.class).setParameter("id", checkout.orderId).getResultList();
-    if (codes.size() != checkout.quantity) {
+    var issued = em.createQuery("""
+        from ExternalIssuedTicket t where t.orderId = :id and t.providerStatus = 'sold' order by t.ticketRef
+        """, ExternalIssuedTicket.class).setParameter("id", checkout.orderId).getResultList();
+    var codes = issued.stream().map(ticket -> ticket.accessCode).toList();
+    if (codes.isEmpty()) {
       throw new ResourceNotFoundException();
     }
     return new TicketDocument(entry.getDateEntry().getSightEntry().getSightEvent().getName(),
-        entry.getName(), checkout.selection.entryAt, codes);
+        entry.getName(), checkout.selection.entryAt, codes, labels(checkout.orderId));
+  }
+
+  public java.util.Map<String, String> labels(long orderId) {
+    var result = new java.util.HashMap<String, String>();
+    em.createQuery("from ExternalIssuedTicket where orderId = :id and providerStatus = 'sold'", ExternalIssuedTicket.class)
+        .setParameter("id", orderId).getResultList().stream().filter(ticket -> ticket.seatLabel != null)
+        .forEach(ticket -> result.put(ticket.accessCode, ticket.seatLabel));
+    return result;
   }
 
   public OrderDetails inspect(String hash) {
@@ -90,7 +99,11 @@ public class ExternalTicketDelivery extends ServiceSuperclass {
   }
 
   public record Delivery(long orderId, String email, String url) {}
-  public record TicketDocument(String offer, String variant, Instant entry, List<String> codes) {}
+  public record TicketDocument(String offer, String variant, Instant entry, List<String> codes, java.util.Map<String, String> labels) {
+    public TicketDocument(String offer, String variant, Instant entry, List<String> codes) {
+      this(offer, variant, entry, codes, java.util.Map.of());
+    }
+  }
   public record OrderDetails(String provider, String providerOrderRef, String state, boolean paid, String delivery,
                              String reviewReason, String environment, Integer paidMinor, int totalMinor) {}
 }

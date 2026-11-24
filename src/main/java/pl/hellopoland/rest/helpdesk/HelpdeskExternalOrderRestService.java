@@ -15,6 +15,9 @@ import jakarta.ws.rs.core.Response;
 import pl.hellopoland.externaltickets.ExternalTicketDelivery;
 import pl.hellopoland.externaltickets.ExternalTicketMailer;
 import pl.hellopoland.externaltickets.ExternalCheckoutWorker;
+import pl.hellopoland.externaltickets.ExternalRefundTransactions;
+import pl.hellopoland.externaltickets.ExternalRefundWorker;
+import jakarta.ws.rs.Consumes;
 
 @Stateless
 @Path("/helpdesk/integrations/external/orders/{hash}")
@@ -28,6 +31,35 @@ public class HelpdeskExternalOrderRestService {
   ExternalTicketMailer mailer;
   @Inject
   ExternalCheckoutWorker checkout;
+  @Inject ExternalRefundTransactions refunds;
+  @Inject ExternalRefundWorker refundWorker;
+
+  @GET
+  @Path("/tickets")
+  public Response tickets(@PathParam("hash") String hash) {
+    return Response.ok(refunds.tickets(hash)).header("Cache-Control", "no-store").build();
+  }
+
+  @POST
+  @Path("/tickets/{ticketRef}/refund")
+  @Consumes(MediaType.APPLICATION_JSON)
+  public Response refund(@PathParam("hash") String hash, @PathParam("ticketRef") String ticketRef, RefundRequest request) {
+    if (request == null) throw new pl.hellopoland.exception.conflict.ConflictingException("Podaj uzasadnienie zwrotu.");
+    return Response.accepted(java.util.Map.of("refundId", refunds.request(hash, ticketRef, request.note))).build();
+  }
+
+  @POST
+  @Path("/refunds/{id}/check")
+  @Consumes(MediaType.APPLICATION_JSON)
+  public Response checkRefund(@PathParam("hash") String hash, @PathParam("id") java.util.UUID id, RefundRequest request) {
+    refundWorker.check(hash, id, request == null ? null : request.paymentReference);
+    return tickets(hash);
+  }
+
+  public static class RefundRequest {
+    public String note;
+    public String paymentReference;
+  }
 
   @GET
   public Response inspect(@PathParam("hash") String hash) {

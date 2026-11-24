@@ -64,10 +64,20 @@ public class ExternalOfferDrafts {
       throw new ConflictingException("Oferta wskazuje już inne wydarzenie lub miejsce dostawcy.");
     }
     for (var opt : existing) {
-      if (selection.termRef.equals(opt.selection.termRef) && selection.variantRef.equals(opt.selection.variantRef)) {
-        if (!selection.placeRef.equals(opt.selection.placeRef) || !selection.entryAt.equals(opt.selection.entryAt)
+      if (selection.termRef.equals(opt.selection.termRef) && selection.variantRef.equals(opt.selection.variantRef)
+          && selection.numbered == opt.selection.numbered
+          && (selection.numbered ? Objects.equals(selection.placeGroupRef, opt.selection.placeGroupRef)
+              : selection.placeRef.equals(opt.selection.placeRef))) {
+        if (!selection.entryAt.equals(opt.selection.entryAt)
             || priceMinor != opt.retailPriceMinor) {
           throw new ConflictingException("Ten wariant jest już zapisany z inną ceną, miejscem lub terminem.");
+        }
+        if (selection.capacityLimited != opt.selection.capacityLimited
+            || !Objects.equals(selection.placeGroupRef, opt.selection.placeGroupRef)) {
+          opt.selection = selection.copy();
+          opt.enabled = false;
+          opt.syncStatus = null;
+          opt.syncedAt = null;
         }
         return new Result(opt.offerId, opt.id, false, false, opt.enabled);
       }
@@ -77,10 +87,10 @@ public class ExternalOfferDrafts {
     SightEvent offer = createdOffer ? offers.createExternalDraft(sight, offerName, selection.providerCode)
         : em.find(SightEvent.class, selectedOfferId != null ? selectedOfferId : offerIds.getFirst(),
             LockModeType.PESSIMISTIC_WRITE);
-    if (offer == null || !offer.isActive() || offer.isPublished()
+    if (offer == null || !offer.isActive()
         || offer.getSight() == null || !sight.getId().equals(offer.getSight().getId())
         || !selection.providerCode.equals(offer.getTicketProviderCode())) {
-      throw new ConflictingException("Wariant można dodać z katalogu tylko do nieopublikowanej oferty dostawcy.");
+      throw new ConflictingException("Wariant można dodać do aktywnej oferty właściwego dostawcy i obiektu.");
     }
     var option = new ExternalTicketOption();
     option.id = UUID.randomUUID();

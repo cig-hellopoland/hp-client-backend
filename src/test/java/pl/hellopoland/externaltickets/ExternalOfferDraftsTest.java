@@ -56,6 +56,7 @@ public class ExternalOfferDraftsTest {
 
     var newOffer = service.addVariant(10, "Wystawa", 4900, first, "Normalny");
     var repeated = service.addVariant(10, "Wystawa", 4900, first, "Normalny");
+    offer.setPublished(true);
     var laterTerm = service.addVariant(10, "Wystawa", 4900, second, "Normalny");
 
     assertTrue(newOffer.createdOffer());

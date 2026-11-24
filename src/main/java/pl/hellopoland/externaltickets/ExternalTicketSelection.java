@@ -25,6 +25,12 @@ public class ExternalTicketSelection {
   String variantRef;
   @Column(name = "entry_at", nullable = false)
   Instant entryAt;
+  @Column(nullable = false)
+  boolean numbered;
+  @Column(name = "capacity_limited", nullable = false)
+  boolean capacityLimited;
+  @Column(name = "place_group_ref")
+  String placeGroupRef;
 
   protected ExternalTicketSelection() {
   }
@@ -53,6 +59,9 @@ public class ExternalTicketSelection {
     copy.placeRef = placeRef;
     copy.variantRef = variantRef;
     copy.entryAt = entryAt;
+    copy.numbered = numbered;
+    copy.capacityLimited = capacityLimited;
+    copy.placeGroupRef = placeGroupRef;
     return copy;
   }
 
@@ -63,4 +72,14 @@ public class ExternalTicketSelection {
   public String placeRef() { return placeRef; }
   public String variantRef() { return variantRef; }
   public Instant entryAt() { return entryAt; }
+  public boolean numbered() { return numbered; }
+  public boolean capacityLimited() { return capacityLimited; }
+  public String placeGroupRef() { return placeGroupRef; }
+
+  public ExternalTicketSelection withPlaces(boolean numbered, boolean limited, String groupRef) {
+    this.numbered = numbered;
+    this.capacityLimited = limited;
+    this.placeGroupRef = groupRef;
+    return this;
+  }
 }

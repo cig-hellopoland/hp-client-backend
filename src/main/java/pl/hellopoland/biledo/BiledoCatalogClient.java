@@ -69,7 +69,7 @@ public class BiledoCatalogClient {
   }
 
   public JsonObject prices(UUID term) {
-    JsonValue termData = get("/term/" + term).body();
+    JsonValue termData = read("/term/" + term);
     if (!(termData instanceof JsonObject json)) {
       throw upstreamError("Invalid term", 200);
     }
@@ -79,9 +79,32 @@ public class BiledoCatalogClient {
     } catch (RuntimeException exception) {
       throw upstreamError("Invalid price list identifier", 200);
     }
-    JsonArray items = selectFields(get("/pricelist/" + priceList + "/item").body(),
-        "uuid", "name", "price", "suggested_sell_price", "minimum_quantity", "maximum_quantity");
-    return Json.createObjectBuilder().add("items", items).build();
+    JsonArray items = selectFields(read("/pricelist/" + priceList + "/item"),
+        "uuid", "name", "price", "suggested_sell_price", "minimum_quantity", "maximum_quantity", "place_groups");
+    String setupRef = UUID.fromString(json.getString("placesetup_uuid")).toString();
+    var places = termPlaces(term.toString(), (JsonObject) read("/placesetup/" + setupRef),
+        readAll("/placesetup/" + setupRef + "/place").getValuesAs(JsonObject.class));
+    var names = new java.util.HashMap<String, String>();
+    ((JsonArray) read("/placesetup/" + setupRef + "/group")).getValuesAs(JsonObject.class)
+        .forEach(group -> names.put(group.getString("uuid"), group.getString("name", "Grupa")));
+    var result = Json.createArrayBuilder();
+    for (var item : items.getValuesAs(JsonObject.class)) {
+      var groups = item.getJsonArray("place_groups").getValuesAs(JsonString.class).stream().map(JsonString::getString).toList();
+      var choices = Json.createArrayBuilder();
+      var numberedGroups = new java.util.HashSet<String>();
+      for (var place : places) {
+        String group = place.getString("placegroup_uuid");
+        if (!groups.contains(group) || JsonValue.FALSE.equals(place.get("available"))) continue;
+        boolean numbered = place.getInt("type", 2) == 1;
+        if (numbered && !numberedGroups.add(group)) continue;
+        var choice = Json.createObjectBuilder().add("group", group).add("numbered", numbered)
+            .add("label", names.getOrDefault(group, "Grupa") + (numbered ? " · miejsca numerowane" : " · bez numeracji"));
+        if (!numbered) choice.add("place", place.getString("uuid"));
+        choices.add(choice);
+      }
+      result.add(Json.createObjectBuilder(item).add("choices", choices));
+    }
+    return Json.createObjectBuilder().add("items", result).build();
   }
 
   boolean configuredFor(String environment) {
@@ -95,6 +118,36 @@ public class BiledoCatalogClient {
 
   JsonValue read(String path) {
     return get(path).body();
+  }
+
+  java.util.List<JsonObject> termPlaces(String term, JsonObject setup, java.util.List<JsonObject> places) {
+    if (setup.getBoolean("no_place_limit", false) && places.stream().noneMatch(place -> place.getInt("type") == 1)) {
+      return places;
+    }
+    var current = new java.util.HashMap<String, JsonObject>();
+    ((JsonArray) read("/term/" + UUID.fromString(term) + "/place")).getValuesAs(JsonObject.class)
+        .forEach(place -> current.put(place.getString("place_uuid"), place));
+    return places.stream().filter(place -> current.containsKey(place.getString("uuid")))
+        .map(place -> Json.createObjectBuilder(place)
+            .add("placegroup_uuid", current.get(place.getString("uuid")).getString("placegroup_uuid"))
+            .build()).toList();
+  }
+
+  JsonArray readAll(String path) {
+    var result = Json.createArrayBuilder();
+    int page = 1;
+    var seen = new java.util.HashSet<java.util.List<String>>();
+    CatalogResponse response;
+    do {
+      response = get(path + (path.contains("?") ? "&" : "?") + "limit=100&pageno=" + page);
+      if (!(response.body() instanceof JsonArray items)) throw upstreamError("Invalid catalog list", 200);
+      var identifiers = items.getValuesAs(JsonObject.class).stream().map(item -> item.getString("uuid")).toList();
+      if (!seen.add(identifiers)) throw upstreamError("Repeated catalog page", 200);
+      items.forEach(result::add);
+      if (items.size() < 100 || (response.total() >= 0 && page * 100L >= response.total())) break;
+      page++;
+    } while (true);
+    return result.build();
   }
 
   JsonValue write(String method, String path, JsonObject body) {

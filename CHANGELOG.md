@@ -6,6 +6,9 @@ w tym pliku. Zmiany przygotowywane do następnego wydania zapisujemy w sekcji
 
 ## Unreleased
 
+- Rozszerzono sandbox Biledo o limitowane pule, miejsca numerowane, blokady koszyka i wersjonowane akceptacje regulaminów. Import i zatwierdzenie wariantów pozostają ręczne.
+- Dodano zwroty pojedynczych biletów zatwierdzane przez Biledo, częściowe zwroty TPay sandbox i uzgadnianie niejednoznacznych operacji bez powielania wypłat. Wymagana migracja `add_biledo_extended_sales.sql` po pięciu wcześniejszych migracjach Biledo.
+
 - Dodano informacyjne zamknięcie sezonowe atrakcji i ofert: przełącznik, opcjonalne daty od/do oraz status aktywności liczony według czasu `Europe/Warsaw`, z uwzględnieniem dnia końcowego. Komunikat nie blokuje sprzedaży biletów.
 - Dodano walidację dat, zachowanie pól zamknięcia przy synchronizacji ofert z Hello Ticket oraz zgodność z klientami, które jeszcze nie przesyłają tych pól.
 - Podniesiono zależność `hellopoland-dto` do `1.3.19`. Przed uruchomieniem backendu należy wykonać migrację `src/main/resources/sql/add_seasonal_closure.sql` dla tabel `sight` i `sightevent`.

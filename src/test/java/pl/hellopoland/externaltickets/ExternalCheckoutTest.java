@@ -224,10 +224,47 @@ public class ExternalCheckoutTest {
     assertReconciliationRejected(service);
   }
 
+  @Test
+  public void refundNotificationDoesNotInterruptAnAlreadyConfirmedTicketRefund() {
+    var order = new Order();
+    order.setTicketProviderCode("BILEDO");
+    var checkout = checkout(State.REFUND_PENDING, "BILEDO");
+    var service = persistence(order, checkout, new OrderEntry(), new ArrayList<>());
+    assertTrue(service.paymentNotification(order, false, Map.of()));
+    assertEquals(State.REFUND_PENDING, checkout.state);
+    assertNull(checkout.reviewReason);
+  }
+
   private void assertReconciliationRejected(ExternalCheckoutTransactions service) {
     try {
       service.claimReconciliation("hash");
       fail("Recovery must reject an unverified payment or an active recovery");
+    } catch (ConflictingException expected) {
+      assertNotNull(expected.getMessage());
+    }
+  }
+
+  @Test
+  public void seatsAndExactRegulationVersionsMustMatchTheDisplayedPurchase() {
+    var selection = new ExternalTicketSelection();
+    selection.numbered = true;
+    var details = new ExternalTicketAdapter.PurchaseDetails(1, 2,
+        List.of(new ExternalTicketAdapter.Seat("seat", "Rząd 1, miejsce 2")),
+        List.of(new ExternalTicketAdapter.Regulation("rule", "version", "Regulamin", "Treść", null)));
+    var purchase = new ExternalPurchaseData(List.of("seat"), Map.of("rule", "version"));
+    ExternalCheckoutTransactions.validatePurchase(selection, 1, purchase, details);
+    assertEquals(purchase, ExternalPurchaseData.fromJson(purchase.json()));
+    try {
+      ExternalCheckoutTransactions.validatePurchase(selection, 1,
+          new ExternalPurchaseData(List.of("other-seat"), Map.of("rule", "version")), details);
+      fail("A different seat must not be reserved");
+    } catch (ConflictingException expected) {
+      assertNotNull(expected.getMessage());
+    }
+    try {
+      ExternalCheckoutTransactions.validatePurchase(selection, 1,
+          new ExternalPurchaseData(List.of("seat"), Map.of("rule", "old-version")), details);
+      fail("Changed rules require new customer acceptance");
     } catch (ConflictingException expected) {
       assertNotNull(expected.getMessage());
     }
