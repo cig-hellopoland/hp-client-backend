@@ -22,6 +22,8 @@ import pl.hellopoland.biledo.BiledoCatalogClient;
 import pl.hellopoland.biledo.BiledoTicketAdapter;
 import pl.hellopoland.externaltickets.ExternalOfferDrafts;
 import pl.hellopoland.externaltickets.ExternalCatalogLinks;
+import pl.hellopoland.externaltickets.ExternalCatalogConflicts;
+import pl.hellopoland.externaltickets.ExternalTicketSelection;
 
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -39,6 +41,47 @@ public class HelpdeskBiledoRestService {
   private ExternalOfferDrafts drafts;
   @Inject
   private ExternalCatalogLinks links;
+  @Inject private ExternalCatalogConflicts conflicts;
+
+  @GET
+  @Path("/partners/{partner}/matches")
+  @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
+  public Response partnerMatches(@PathParam("partner") UUID partner, @QueryParam("email") String email, @QueryParam("search") String search) {
+    try {
+      var source = catalog.catalogRecord(partner, catalog::partners);
+      if (source.isEmpty()) return error(404, "Instytucja Biledo jest niedostępna.");
+      return Response.ok(conflicts.partners(adapter.providerCode(), catalog.environment(), partner.toString(),
+          source.get().getString("name", ""), email, search)).header("Cache-Control", "no-store").build();
+    } catch (BiledoCatalogClient.CatalogUnavailable exception) { return error(exception.status(), exception.getMessage()); }
+  }
+
+  @GET
+  @Path("/partners/{partner}/venues/{venue}/matches")
+  @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
+  public Response venueMatches(@PathParam("partner") UUID partner, @PathParam("venue") UUID venue, @QueryParam("search") String search) {
+    try {
+      var found = catalog.catalogRecord(venue, page -> catalog.venues(partner, page));
+      if (found.isEmpty()) return error(404, "Miejsce nie należy do wybranego partnera Biledo.");
+      var source = found.get();
+      return Response.ok(conflicts.venues(adapter.providerCode(), catalog.environment(), partner.toString(), venue.toString(),
+          source.getString("name", ""), source.getString("city", null), source.getString("address", null), search))
+          .header("Cache-Control", "no-store").build();
+    } catch (BiledoCatalogClient.CatalogUnavailable exception) { return error(exception.status(), exception.getMessage()); }
+  }
+
+  @GET
+  @Path("/offers/matches")
+  public Response offerMatches(@QueryParam("sightId") long sightId, @QueryParam("name") String name,
+      @QueryParam("partner") UUID partner, @QueryParam("event") UUID event, @QueryParam("venue") UUID venue,
+      @QueryParam("search") String search) {
+    if (sightId <= 0 || name == null || name.isBlank() || name.length() > 255 || partner == null || event == null) {
+      return error(400, "Wybierz obiekt HP i podaj nazwę oferty.");
+    }
+    // Only the catalogue identity is needed for a read-only duplicate review.
+    var selection = new ExternalTicketSelection(adapter.providerCode(), catalog.environment(), partner.toString(), event.toString(),
+        venue == null ? null : venue.toString(), null, null, null, null);
+    return Response.ok(conflicts.offers(sightId, name.strip(), selection, search)).header("Cache-Control", "no-store").build();
+  }
 
   @GET
   @Path("/partners")
@@ -83,7 +126,7 @@ public class HelpdeskBiledoRestService {
       var source = catalog.catalogRecord(partner, catalog::partners);
       if (source.isEmpty()) return error(404, "Instytucja Biledo jest niedostępna.");
       return Response.ok(links.partner(adapter.providerCode(), catalog.environment(), partner.toString(),
-          request.hpId, source.get().getString("name", ""), request.email)).build();
+          request.hpId, source.get().getString("name", ""), request.email, request.reviewToken)).build();
     } catch (BiledoCatalogClient.CatalogUnavailable exception) {
       return error(exception.status(), exception.getMessage());
     }
@@ -101,7 +144,7 @@ public class HelpdeskBiledoRestService {
       var source = found.get();
       return Response.ok(links.venue(adapter.providerCode(), catalog.environment(), partner.toString(),
           venue.toString(), request.hpId, source.getString("name", ""), source.getString("city", null),
-          source.getString("address", null))).build();
+          source.getString("address", null), request.reviewToken)).build();
     } catch (BiledoCatalogClient.CatalogUnavailable exception) {
       return error(exception.status(), exception.getMessage());
     }
@@ -160,7 +203,7 @@ public class HelpdeskBiledoRestService {
       links.assertTarget(adapter.providerCode(), catalog.environment(), request.partner.toString(),
           item.selection().venueRef(), request.sightId);
       var result = drafts.addVariant(request.sightId, request.offerId, request.offerName.strip(),
-          request.retailPriceMinor, item.selection(), item.name());
+          request.retailPriceMinor, item.selection(), item.name(), request.reviewToken);
       return Response.status(result.createdVariant() ? 201 : 200).entity(result)
           .header("Cache-Control", "no-store").build();
     } catch (BiledoCatalogClient.CatalogUnavailable exception) {
@@ -177,6 +220,7 @@ public class HelpdeskBiledoRestService {
     public UUID variant;
     public UUID placeGroup;
     public UUID place;
+    public String reviewToken;
     public String offerName;
     public int retailPriceMinor;
   }
@@ -184,6 +228,7 @@ public class HelpdeskBiledoRestService {
   public static class LinkRequest {
     public Long hpId;
     public String email;
+    public String reviewToken;
   }
 
   public static class VariantRequest {

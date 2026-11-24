@@ -35,6 +35,9 @@ public class ExternalOfferDraftsTest {
           case "createQuery" -> Proxy.newProxyInstance(getClass().getClassLoader(),
               new Class<?>[]{TypedQuery.class}, (query, operation, parameters) ->
                   operation.getName().equals("getResultList") ? new ArrayList<>(options) : query);
+          case "createNativeQuery" -> Proxy.newProxyInstance(getClass().getClassLoader(),
+              new Class<?>[]{jakarta.persistence.Query.class}, (query, operation, parameters) ->
+                  operation.getName().equals("getSingleResult") ? 1 : query);
           case "persist" -> {
             options.add((ExternalTicketOption) args[0]);
             yield null;
@@ -49,12 +52,21 @@ public class ExternalOfferDraftsTest {
         return offer;
       }
     };
+    service.conflicts = new ExternalCatalogConflicts() {
+      @Override public Review offers(long sightId, String name, ExternalTicketSelection selection, String search) {
+        return new Review(java.util.List.of(), "reviewed", null, false);
+      }
+    };
     var first = new ExternalTicketSelection("BILEDO", "sandbox", "p", "e", "v",
         "term1", "place", "variant", Instant.parse("2027-01-01T10:00:00Z"));
     var second = new ExternalTicketSelection("BILEDO", "sandbox", "p", "e", "v",
         "term2", "place", "variant", Instant.parse("2027-01-02T10:00:00Z"));
 
-    var newOffer = service.addVariant(10, "Wystawa", 4900, first, "Normalny");
+    try {
+      service.addVariant(10, "Wystawa", 4900, first, "Normalny");
+      fail("A new offer must require a current duplicate review");
+    } catch (ConflictingException expected) { assertTrue(options.isEmpty()); }
+    var newOffer = service.addVariant(10, null, "Wystawa", 4900, first, "Normalny", "reviewed");
     var repeated = service.addVariant(10, "Wystawa", 4900, first, "Normalny");
     offer.setPublished(true);
     var laterTerm = service.addVariant(10, "Wystawa", 4900, second, "Normalny");

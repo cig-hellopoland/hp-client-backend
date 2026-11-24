@@ -25,17 +25,22 @@ public class ExternalCatalogLinks {
   EntityManager em;
   @Inject
   SightService sights;
+  @Inject ExternalCatalogConflicts conflicts;
 
-  public Link partner(String provider, String env, String reference, Long hpId, String name, String email) {
+  public Link partner(String provider, String env, String reference, Long hpId, String name, String email, String reviewToken) {
+    ExternalCatalogConflicts.lockImports(em);
     Long saved = linkedPartner(provider, env, reference);
     if (saved != null) {
       if (hpId != null && !hpId.equals(saved)) {
         throw new ConflictingException("Instytucja ma już inne powiązanie z partnerem HP.");
       }
-      return new Link(saved, em.find(Partner.class, saved).getName());
+      var target = em.find(Partner.class, saved);
+      if (target.isBlocked()) throw new ConflictingException("Powiązany partner HP jest zablokowany.");
+      return new Link(saved, target.getName());
     }
+    if (hpId == null) conflicts.requireReviewed(conflicts.partners(provider, env, reference, name, email, null), reviewToken);
     Partner partner = hpId == null ? createPartner(name, email) : em.find(Partner.class, hpId);
-    if (partner == null) throw new ConflictingException("Nie znaleziono partnera HP.");
+    if (partner == null || partner.isBlocked()) throw new ConflictingException("Wybierz istniejącego, niezablokowanego partnera HP.");
     var count = em.createNativeQuery("""
         insert into external_partner_link(provider_code, environment, partner_ref, partner_id)
         values (:provider, :env, :externalRef, :hp)
@@ -47,7 +52,8 @@ public class ExternalCatalogLinks {
   }
 
   public Link venue(String provider, String env, String partnerRef, String venueRef,
-      Long hpId, String name, String city, String street) {
+      Long hpId, String name, String city, String street, String reviewToken) {
+    ExternalCatalogConflicts.lockImports(em);
     Long partnerId = linkedPartner(provider, env, partnerRef);
     if (partnerId == null) throw new ConflictingException("Najpierw powiąż partnera HP.");
     Long saved = linkedVenue(provider, env, partnerRef, venueRef);
@@ -55,11 +61,16 @@ public class ExternalCatalogLinks {
       if (hpId != null && !hpId.equals(saved)) {
         throw new ConflictingException("Miejsce ma już inne powiązanie z obiektem HP.");
       }
-      return new Link(saved, em.find(Sight.class, saved).getName());
+      var target = em.find(Sight.class, saved);
+      if (!target.isActive() || target.isBlocked() || target.getPartner() == null
+          || !partnerId.equals(target.getPartner().getId())) throw new ConflictingException("Powiązany obiekt HP wymaga sprawdzenia.");
+      return new Link(saved, target.getName());
     }
     var partner = em.find(Partner.class, partnerId);
+    if (partner == null || partner.isBlocked()) throw new ConflictingException("Partner HP jest niedostępny.");
     Sight sight;
     if (hpId == null) {
+      conflicts.requireReviewed(conflicts.venues(provider, env, partnerRef, venueRef, name, city, street, null), reviewToken);
       var dto = new SightDTO();
       dto.name = requireText(name, "miejsce");
       dto.published = false;
@@ -72,7 +83,7 @@ public class ExternalCatalogLinks {
     } else {
       sight = em.find(Sight.class, hpId);
     }
-    if (sight == null || sight.getPartner() == null || !partnerId.equals(sight.getPartner().getId())) {
+    if (sight == null || !sight.isActive() || sight.isBlocked() || sight.getPartner() == null || !partnerId.equals(sight.getPartner().getId())) {
       throw new ConflictingException("Obiekt musi należeć do powiązanego partnera HP.");
     }
     var count = em.createNativeQuery("""

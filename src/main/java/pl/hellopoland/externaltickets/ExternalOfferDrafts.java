@@ -23,6 +23,7 @@ public class ExternalOfferDrafts {
   EntityManager em;
   @Inject
   SightEventService offers;
+  @Inject ExternalCatalogConflicts conflicts;
 
   public Result addVariant(long sightId, String offerName, int priceMinor,
       ExternalTicketSelection selection, String variantName) {
@@ -31,6 +32,12 @@ public class ExternalOfferDrafts {
 
   public Result addVariant(long sightId, Long selectedOfferId, String offerName, int priceMinor,
       ExternalTicketSelection selection, String variantName) {
+    return addVariant(sightId, selectedOfferId, offerName, priceMinor, selection, variantName, null);
+  }
+
+  public Result addVariant(long sightId, Long selectedOfferId, String offerName, int priceMinor,
+      ExternalTicketSelection selection, String variantName, String reviewToken) {
+    ExternalCatalogConflicts.lockImports(em);
     // Serialize imports for the same parent, including the first import with no offer yet.
     Sight sight = em.find(Sight.class, sightId, LockModeType.PESSIMISTIC_WRITE);
     if (sight == null) {
@@ -84,10 +91,11 @@ public class ExternalOfferDrafts {
     }
 
     boolean createdOffer = offerIds.isEmpty() && selectedOfferId == null;
+    if (createdOffer) conflicts.requireReviewed(conflicts.offers(sightId, offerName, selection, null), reviewToken);
     SightEvent offer = createdOffer ? offers.createExternalDraft(sight, offerName, selection.providerCode)
         : em.find(SightEvent.class, selectedOfferId != null ? selectedOfferId : offerIds.getFirst(),
             LockModeType.PESSIMISTIC_WRITE);
-    if (offer == null || !offer.isActive()
+    if (offer == null || !offer.isActive() || offer.isBlocked()
         || offer.getSight() == null || !sight.getId().equals(offer.getSight().getId())
         || !selection.providerCode.equals(offer.getTicketProviderCode())) {
       throw new ConflictingException("Wariant można dodać do aktywnej oferty właściwego dostawcy i obiektu.");

@@ -24,6 +24,28 @@ Listy zwracają `items`, a strony również `page`, `pageSize`, `hasMore` oraz `
 
 Cennik zawiera `choices`: grupy miejsc numerowanych lub konkretne pule nienumerowane. Miejsca są odczytywane ze wszystkich stron katalogu. Dla limitowanych/numerowanych ofert dopasowanie grupy wymaga aktualnego odczytu miejsc dla terminu; awaria tego odczytu blokuje import takiego wariantu. Operator sam wybiera pozycję do importu. System nie dopisuje kolejnych terminów ani nie publikuje oferty w tle. Regularnie sprawdzana jest wyłącznie dostępność zapisanych wariantów.
 
+## Istniejące rekordy i konflikty importu
+
+Przed utworzeniem nowego rekordu Helpdesk pokazuje możliwe duplikaty w HP. Podpowiedzi uwzględniają nazwy bez rozróżniania wielkości liter, polskich znaków, spacji i interpunkcji oraz dopasowanie fragmentu nazwy. To wskazówki do decyzji operatora, a nie automatyczne stwierdzenie tożsamości.
+
+- Partnerzy: nazwa i podany e-mail; dodatkowe wyszukiwanie po nazwie, e-mailu lub NIP zapisanym w HP. Katalog Biledo używany w tym przebiegu nie dostarcza NIP — operator może wpisać go jako kryterium wyszukania.
+- Obiekty: nazwa albo zgodne miasto i ulica, także wśród obiektów innych partnerów. Wynik pokazuje właściciela. Do podpięcia dopuszczony jest tylko aktywny, niezablokowany obiekt właściwego partnera.
+- Oferty: nazwa i istniejące powiązanie wydarzenia w wybranym obiekcie HP. Wynik pokazuje dostawcę i publikację. Oferta HT jest widoczna jako ostrzeżenie; nie można podpiąć do niej Biledo ani zmienić jej dostawcy. Inne wydarzenie, miejsce lub środowisko również wykluczają podpięcie.
+
+Odczyty wymagają roli `root` albo `admin`:
+
+- `GET /partners/{partner}/matches?email=...&search=...`
+- `GET /partners/{partner}/venues/{venue}/matches?search=...`
+- `GET /offers/matches?sightId=...&partner=...&event=...&venue=...&name=...&search=...` (`venue` opcjonalne).
+
+Odpowiedź zawiera `candidates`, `reviewToken`, `linkedId` i `more`. Pokazujemy maksymalnie 50 wyników. Dotychczasowe powiązanie i wyniki dodatkowego wyszukania mają pierwszeństwo. Podobny rekord można wybrać przyciskiem „Podepnij istniejący”. Nowy rekord przy znalezionych podobieństwach wymaga osobnego potwierdzenia operatora. Brak odpowiedzi nie jest traktowany jak brak duplikatów.
+
+Tworzenie nowego partnera, obiektu lub oferty wymaga aktualnego `reviewToken` w dotychczasowym żądaniu zapisu. Token dotyczy danych źródłowych i listy podpowiedzi z ich bieżącym stanem; dodatkowe wyszukiwanie nie zmienia tego zakresu. Przy zmianie danych albo wyniku trzeba ponowić sprawdzenie. Przypięcie jawnie wskazanego ID i ponowny import zapisanego UUID pozostają idempotentne i przechodzą walidację powiązań. Potwierdzenie nowego rekordu nie omija konfliktu identycznego e-maila partnera.
+
+Zapisy importów są serializowane transakcyjną blokadą PostgreSQL. W obrębie tej blokady ponownie odczytujemy powiązania i podpowiedzi. Gdy inny import utworzył już pasujący rekord, wcześniejsze potwierdzenie jest nieważne; nie powstaje drugi rekord. Dotyczy to ścieżki importów zewnętrznych, nie wszystkich edytorów HP. Nie dodano migracji ani automatycznego scalania.
+
+Test `ExternalCatalogPostgresTest` sprawdza rzeczywiste zapytania i równoczesne importy na lokalnym PostgreSQL. Jest domyślnie pomijany. Uruchomienie: ustawić `HP_CATALOG_TEST_JDBC=jdbc:postgresql://127.0.0.1:PORT/BAZA?user=UZYTKOWNIK` na jednorazowej bazie lokalnej i uruchomić `mvn -Ptst -Dtest=ExternalCatalogPostgresTest test`. Test tworzy i usuwa własny schemat; nie przyjmuje adresu zdalnej bazy.
+
 ## Słownik dostawców
 
 Przed wdrożeniem backendu należy wykonać migrację `src/main/resources/sql/add_ticket_provider_dictionary.sql` w bazie HP. Tworzy tabelę `ticket_provider` z kodami `HELLOTICKET` i `BILEDO` oraz klucz obcy `sightevent.ticket_provider_code`. Oznacza istniejące oferty, których `portal_id` wskazuje na portal HelloTicket. Oferty bez takiego powiązania zachowują brak kodu i wymagają sprawdzenia przed przełączeniem synchronizacji. Nowa oferta tworzona dotychczasową ścieżką otrzymuje `HELLOTICKET`.

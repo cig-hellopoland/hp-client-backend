@@ -6,6 +6,8 @@ w tym pliku. Zmiany przygotowywane do następnego wydania zapisujemy w sekcji
 
 ## Unreleased
 
+- Dodano podpowiedzi istniejących partnerów, obiektów i ofert przed importem Biledo oraz ponowną walidację zatwierdzonej listy w transakcji. Równoczesne importy nie tworzą rekordu na podstawie nieaktualnego sprawdzenia; dostawca oferty i właściciel obiektu pozostają kontrolowani.
+
 - Rozszerzono sandbox Biledo o limitowane pule, miejsca numerowane, blokady koszyka i wersjonowane akceptacje regulaminów. Import i zatwierdzenie wariantów pozostają ręczne.
 - Dodano zwroty pojedynczych biletów zatwierdzane przez Biledo, częściowe zwroty TPay sandbox i uzgadnianie niejednoznacznych operacji bez powielania wypłat. Wymagana migracja `add_biledo_extended_sales.sql` po pięciu wcześniejszych migracjach Biledo.
 
