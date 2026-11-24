@@ -88,9 +88,11 @@ public class ExternalOfferOptions {
         select opt from ExternalTicketOption opt where opt.offerId = :offerId
           and opt.selection.providerCode = :provider and opt.enabled = true
           and opt.syncStatus = 'AVAILABLE'
+          and opt.syncedAt > :freshSince
           and opt.selection.entryAt > :now order by opt.selection.entryAt, opt.ticketName
         """, ExternalTicketOption.class).setParameter("offerId", offer.getId())
         .setParameter("provider", offer.getTicketProviderCode()).setParameter("now", Instant.now())
+        .setParameter("freshSince", Instant.now().minus(ExternalTicketOption.MAX_SYNC_AGE))
         .getResultList().stream().filter(opt -> adapter.get().canSell(opt.selection.environment))
         .map(opt -> new TicketOptionView(opt.id, opt.selection.providerCode,
             opt.selection.entryAt.toString(), opt.ticketName, opt.retailPriceMinor))
@@ -105,10 +107,12 @@ public class ExternalOfferOptions {
         select opt from ExternalTicketOption opt, SightEvent offer
         where offer.id = opt.offerId and opt.offerId in :ids and opt.enabled = true
           and opt.syncStatus = 'AVAILABLE'
+          and opt.syncedAt > :freshSince
           and offer.ticketProviderCode = opt.selection.providerCode and offer.available = true
           and opt.selection.entryAt >= :from and opt.selection.entryAt < :until
         """, ExternalTicketOption.class);
     return query.setParameter("ids", offerIds).setParameter("from", from).setParameter("until", until)
+        .setParameter("freshSince", Instant.now().minus(ExternalTicketOption.MAX_SYNC_AGE))
         .getResultList().stream().filter(opt -> adapters.find(opt.selection.providerCode)
             .filter(adapter -> adapter.canSell(opt.selection.environment)).isPresent())
         .collect(Collectors.toMap(opt -> opt.offerId, opt -> opt.retailPriceMinor, Math::min));

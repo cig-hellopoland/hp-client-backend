@@ -438,6 +438,10 @@ public class OrderService extends ServiceSuperclass {
     OrderDateEntry de = em.createQuery(queryString, OrderDateEntry.class).setParameter("id", id)
         .setParameter("user", getLoggedUser()).getSingleResult();
 
+    if (de.getSightEntry().getOrder().usesExternalTicketProvider()
+        && de.getSightEntry().getOrder().getStatus() != Status.CONFIRMED) {
+      throw new ResourceNotFoundException();
+    }
     de.getEntries().forEach(e -> e.getNumbers().size());
     return de;
   }

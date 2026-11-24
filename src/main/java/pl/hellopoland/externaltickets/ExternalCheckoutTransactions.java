@@ -58,7 +58,7 @@ public class ExternalCheckoutTransactions extends ServiceSuperclass {
     }
 
     var option = em.find(ExternalTicketOption.class, request.ticketRef);
-    if (option == null || !option.enabled || !"AVAILABLE".equals(option.syncStatus)
+    if (option == null || !option.enabled || !option.hasCurrentAvailability(Instant.now())
         || option.retailPriceMinor != request.priceMinor
         || !option.selection.entryAt.isAfter(Instant.now())) {
       throw new ConflictingException("Cena lub dostępność biletu uległa zmianie.");
@@ -153,6 +153,7 @@ public class ExternalCheckoutTransactions extends ServiceSuperclass {
       return null;
     }
     if (checkout.processing) {
+      checkout.reviewReason = "WORK_INTERRUPTED";
       finish(order, checkout, State.REVIEW, now);
       return null;
     }
@@ -161,11 +162,41 @@ public class ExternalCheckoutTransactions extends ServiceSuperclass {
     return checkout;
   }
 
+  public ExternalCheckout claimReconciliation(String hash) {
+    var order = em.createQuery("from Order where hash = :hash", Order.class)
+        .setParameter("hash", hash).setLockMode(LockModeType.PESSIMISTIC_WRITE)
+        .getResultList().stream().findFirst().orElseThrow(ResourceNotFoundException::new);
+    var checkout = em.find(ExternalCheckout.class, order.getId(), LockModeType.PESSIMISTIC_WRITE);
+    if (checkout == null || checkout.state != State.REVIEW
+        || !Objects.equals(order.getTicketProviderCode(), checkout.selection.providerCode)
+        || (checkout.processing && checkout.nextCheckAt.isAfter(Instant.now()))
+        || checkout.providerOrderRef == null || checkout.paidAt == null
+        || !Objects.equals(checkout.paidMinor, checkout.retailTotalMinor)
+        || checkout.reviewReason == null || "CHARGEBACK".equals(checkout.reviewReason)
+        || "PAYMENT_AMOUNT_MISMATCH".equals(checkout.reviewReason)) {
+      throw new ConflictingException("Zamówienie wymaga ręcznego wyjaśnienia wpłaty lub rezerwacji.");
+    }
+    checkout.processing = true;
+    checkout.nextCheckAt = Instant.now().plus(WORK_LEASE);
+    return checkout;
+  }
+
+  public void fail(ExternalCheckout work, String reason) {
+    var order = em.find(Order.class, work.orderId, LockModeType.PESSIMISTIC_WRITE);
+    var current = em.find(ExternalCheckout.class, work.orderId, LockModeType.PESSIMISTIC_WRITE);
+    if (current != null && current.state == work.state && current.processing
+        && Objects.equals(current.nextCheckAt, work.nextCheckAt)) {
+      current.reviewReason = reason;
+      finish(order, current, State.REVIEW, Instant.now());
+    }
+  }
+
   public void complete(ExternalCheckout work, State next, BigDecimal cost, String reference,
       Instant expires, TransactionCreated payment, List<ExternalTicketAdapter.IssuedTicket> tickets) {
     var order = em.find(Order.class, work.orderId, LockModeType.PESSIMISTIC_WRITE);
     var current = em.find(ExternalCheckout.class, work.orderId, LockModeType.PESSIMISTIC_WRITE);
-    if (current == null || current.state != work.state || !current.processing) {
+    if (current == null || current.state != work.state || !current.processing
+        || !Objects.equals(current.nextCheckAt, work.nextCheckAt)) {
       return;
     }
     if (cost != null) current.providerTotal = cost;
@@ -189,6 +220,7 @@ public class ExternalCheckoutTransactions extends ServiceSuperclass {
     }
     Instant now = Instant.now();
     if (!success) {
+      checkout.reviewReason = "CHARGEBACK";
       finish(order, checkout, State.REVIEW, now);
       return true;
     }
@@ -204,9 +236,15 @@ public class ExternalCheckoutTransactions extends ServiceSuperclass {
     }
     checkout.paidAt = now;
     checkout.paidMinor = paid;
+    if ("CHARGEBACK".equals(checkout.reviewReason)) {
+      finish(order, checkout, State.REVIEW, now);
+      return true;
+    }
     if (amount != checkout.retailTotalMinor || paid != checkout.retailTotalMinor
         || checkout.state != State.AWAITING_PAYMENT || checkout.reservationExpiresAt == null
         || !checkout.reservationExpiresAt.isAfter(now)) {
+      checkout.reviewReason = amount != checkout.retailTotalMinor || paid != checkout.retailTotalMinor
+          ? "PAYMENT_AMOUNT_MISMATCH" : "PAYMENT_OUTSIDE_RESERVATION";
       finish(order, checkout, State.REVIEW, now);
     } else {
       finish(order, checkout, State.PAID, now);
@@ -242,6 +280,13 @@ public class ExternalCheckoutTransactions extends ServiceSuperclass {
   }
 
   private void finish(Order order, ExternalCheckout checkout, State next, Instant now) {
+    if (next == State.REVIEW && checkout.reviewReason == null) {
+      checkout.reviewReason = "CHECK_" + checkout.state.name();
+    }
+    if (next == State.REVIEW && checkout.state == State.ISSUED) {
+      em.find(OrderEntry.class, checkout.orderEntryId).setNumbers(new ArrayList<>());
+    }
+    if (next == State.ISSUED) checkout.reviewReason = null;
     if (next != checkout.state) {
       checkout.updatedAt = now;
     }

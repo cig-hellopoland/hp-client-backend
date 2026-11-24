@@ -48,6 +48,8 @@ public class ExternalCheckout {
   Instant nextCheckAt;
   @Column(nullable = false)
   boolean processing;
+  @Column(name = "review_reason", length = 64)
+  String reviewReason;
   @Column(name = "delivery_token")
   UUID deliveryToken;
   @Column(name = "delivery_attempted_at")

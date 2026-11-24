@@ -2,6 +2,8 @@ package pl.hellopoland.externaltickets;
 
 import jakarta.enterprise.inject.Instance;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.TypedQuery;
+import pl.hellopoland.exception.conflict.ConflictingException;
 import org.junit.Test;
 import pl.hellopoland.bo.Order;
 import pl.hellopoland.bo.OrderEntry;
@@ -103,10 +105,132 @@ public class ExternalCheckoutTest {
     assertTrue(service.paymentNotification(order, true, Map.of("tr_amount", "12", "tr_paid", "12")));
     assertEquals(State.REVIEW, late.state);
     var issued = checkout(State.ISSUED, "OTHER_PROVIDER");
-    service = persistence(order, issued, new OrderEntry(), new ArrayList<>());
+    var entry = new OrderEntry();
+    entry.setNumbers(new ArrayList<>(List.of("0000123456789012")));
+    service = persistence(order, issued, entry, new ArrayList<>());
     assertTrue(service.paymentNotification(order, false, Map.of()));
     assertEquals(State.REVIEW, issued.state);
     assertEquals(Order.Status.PROBLEM, order.getStatus());
+    assertEquals("CHARGEBACK", issued.reviewReason);
+    assertTrue(entry.getNumbers().isEmpty());
+  }
+
+  @Test
+  public void reconciliationRetrievesPaidTicketsWithoutPlacingOrSettlingAnotherOrder() {
+    var paid = new Adapter("BILEDO");
+    paid.status = ExternalTicketAdapter.State.PAID;
+    var work = checkout(State.REVIEW, "BILEDO");
+    work.providerTotal = new BigDecimal("9.00");
+    var transitions = new Transitions() {
+      @Override public ExternalCheckout claimReconciliation(String hash) { return work; }
+    };
+    var worker = new ExternalCheckoutWorker();
+    worker.transactions = transitions;
+    worker.adapters = registry(paid);
+
+    worker.reconcile("order-hash");
+
+    assertEquals(State.ISSUED, work.state);
+    assertEquals(1, transitions.tickets.size());
+    assertEquals(0, paid.reservations);
+    assertEquals(0, paid.settlements);
+  }
+
+  @Test
+  public void reconciliationRequiresProviderPaymentConfirmation() {
+    var unpaid = new Adapter("BILEDO");
+    unpaid.status = ExternalTicketAdapter.State.ACCEPTED;
+    var work = checkout(State.REVIEW, "BILEDO");
+    work.providerTotal = new BigDecimal("9.00");
+    var transitions = new Transitions() {
+      @Override public ExternalCheckout claimReconciliation(String hash) { return work; }
+      @Override public void fail(ExternalCheckout checkout, String reason) { checkout.reviewReason = reason; }
+    };
+    var worker = new ExternalCheckoutWorker();
+    worker.transactions = transitions;
+    worker.adapters = registry(unpaid);
+
+    worker.reconcile("order-hash");
+
+    assertEquals(State.REVIEW, work.state);
+    assertEquals("PROVIDER_PAYMENT_UNCONFIRMED", work.reviewReason);
+    assertNull(transitions.tickets);
+    assertEquals(0, unpaid.reservations);
+    assertEquals(0, unpaid.settlements);
+  }
+
+  @Test
+  public void staleWorkerCannotCompleteAnotherLease() {
+    var work = checkout(State.FETCH_TICKETS, "BILEDO");
+    var current = checkout(State.FETCH_TICKETS, "BILEDO");
+    work.nextCheckAt = Instant.now().minusSeconds(5);
+    current.nextCheckAt = Instant.now().plusSeconds(60);
+    var inserted = new ArrayList<ExternalIssuedTicket>();
+    var service = persistence(new Order(), current, new OrderEntry(), inserted);
+    service.complete(work, State.ISSUED, null, null, null, null,
+        List.of(new ExternalTicketAdapter.IssuedTicket("id", "0000123456789012")));
+    assertEquals(State.FETCH_TICKETS, current.state);
+    assertTrue(inserted.isEmpty());
+  }
+
+  @Test
+  public void outdatedAvailabilityMustBeRefreshedBeforeCheckout() {
+    var option = new ExternalTicketOption();
+    option.syncStatus = "AVAILABLE";
+    var now = Instant.now();
+    assertFalse(option.hasCurrentAvailability(now));
+    option.syncedAt = now.minusSeconds(601);
+    assertFalse(option.hasCurrentAvailability(now));
+    option.syncedAt = now.minusSeconds(299);
+    assertTrue(option.hasCurrentAvailability(now));
+    option.syncStatus = "ERROR";
+    assertFalse(option.hasCurrentAvailability(now));
+  }
+
+  @Test
+  public void recoveryRejectsChargebackUnderpaymentAndUnknownLegacyReview() {
+    var checkout = checkout(State.REVIEW, "BILEDO");
+    checkout.processing = false;
+    checkout.providerOrderRef = "provider-order";
+    checkout.paidAt = Instant.now();
+    checkout.paidMinor = checkout.retailTotalMinor;
+    var order = new Order();
+    order.setTicketProviderCode("BILEDO");
+    var service = persistence(order, checkout, new OrderEntry(), new ArrayList<>());
+    for (String reason : new String[]{null, "CHARGEBACK", "PAYMENT_AMOUNT_MISMATCH"}) {
+      checkout.reviewReason = reason;
+      assertReconciliationRejected(service);
+    }
+    checkout.reviewReason = "PROVIDER_ERROR_FETCH_TICKETS";
+    checkout.paidMinor = checkout.retailTotalMinor - 1;
+    assertReconciliationRejected(service);
+    checkout.paidMinor = checkout.retailTotalMinor;
+    assertSame(checkout, service.claimReconciliation("hash"));
+    assertTrue(checkout.processing);
+    assertReconciliationRejected(service);
+  }
+
+  @Test
+  public void reversedPaymentNotificationsKeepChargebackBlocked() {
+    var order = new Order();
+    order.setTicketProviderCode("BILEDO");
+    var checkout = checkout(State.AWAITING_PAYMENT, "BILEDO");
+    var service = persistence(order, checkout, new OrderEntry(), new ArrayList<>());
+    assertTrue(service.paymentNotification(order, false, Map.of()));
+    assertTrue(service.paymentNotification(order, true, Map.of("tr_amount", "12", "tr_paid", "12")));
+    assertEquals(State.REVIEW, checkout.state);
+    assertEquals("CHARGEBACK", checkout.reviewReason);
+    assertEquals(Integer.valueOf(1200), checkout.paidMinor);
+    assertReconciliationRejected(service);
+  }
+
+  private void assertReconciliationRejected(ExternalCheckoutTransactions service) {
+    try {
+      service.claimReconciliation("hash");
+      fail("Recovery must reject an unverified payment or an active recovery");
+    } catch (ConflictingException expected) {
+      assertNotNull(expected.getMessage());
+    }
   }
 
   @Test
@@ -162,6 +286,11 @@ public class ExternalCheckoutTest {
       void install() {
         em = (EntityManager) Proxy.newProxyInstance(EntityManager.class.getClassLoader(),
             new Class<?>[]{EntityManager.class}, (proxy, method, args) -> {
+              if (method.getName().equals("createQuery")) {
+                return Proxy.newProxyInstance(TypedQuery.class.getClassLoader(),
+                    new Class<?>[]{TypedQuery.class}, (query, operation, values) ->
+                        operation.getName().equals("getResultList") ? List.of(order) : query);
+              }
               if (method.getName().equals("persist")) {
                 inserted.add((ExternalIssuedTicket) args[0]);
                 return null;

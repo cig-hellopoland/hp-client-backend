@@ -1,6 +1,6 @@
 # Odczyt katalogu Biledo
 
-Backend HP udostępnia Helpdeskowi katalog partnerów, miejsc, wydarzeń, terminów i ich cenników. Odczyty wymagają roli `admin` albo `root`. To pierwszy etap integracji. Dane katalogowe są pobierane na żądanie i pozostają danymi Biledo, a oferty HP powstaną w kolejnym etapie.
+Backend HP udostępnia Helpdeskowi katalog partnerów, miejsc, wydarzeń, terminów i ich cenników. Odczyty wymagają roli `admin` albo `root`. Dane katalogowe są pobierane na żądanie. Operator może tworzyć i przypinać rekordy HP oraz zapisywać warianty, ceny i publikację przez zakładkę integracji. Szczegóły procesu zakupowego i migracji opisuje `external-ticket-sales.md`.
 
 Konfigurację przekazujemy procesowi backendu przez zmienne środowiskowe:
 

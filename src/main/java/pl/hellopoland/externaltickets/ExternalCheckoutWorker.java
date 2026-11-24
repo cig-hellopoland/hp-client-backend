@@ -1,5 +1,6 @@
 package pl.hellopoland.externaltickets;
 
+import jakarta.annotation.security.RolesAllowed;
 import jakarta.ejb.Schedule;
 import jakarta.ejb.Singleton;
 import jakarta.ejb.TransactionAttribute;
@@ -36,8 +37,26 @@ public class ExternalCheckoutWorker {
       } catch (RuntimeException exception) {
         LOG.log(System.Logger.Level.WARNING, "External checkout {0} requires review ({1}, {2})",
             id, work.state, exception.getClass().getSimpleName());
-        transition(work, State.REVIEW);
+        transactions.fail(work, "PROVIDER_ERROR_" + work.state.name());
       }
+    }
+  }
+
+  @RolesAllowed({"root", "admin", "helpdesk_support"})
+  public void reconcile(String hash) {
+    var work = transactions.claimReconciliation(hash);
+    try {
+      var adapter = adapters.find(work.selection.providerCode)
+          .filter(provider -> provider.canRead(work.selection.environment)).orElseThrow();
+      var reservation = adapter.inspect(work.providerOrderRef);
+      if (reservation.state() != ExternalTicketAdapter.State.PAID || !expectedAmount(work, reservation)) {
+        transactions.fail(work, "PROVIDER_PAYMENT_UNCONFIRMED");
+        return;
+      }
+      var tickets = adapter.fetchTickets(work.providerOrderRef, work.selection);
+      transactions.complete(work, State.ISSUED, null, null, null, null, tickets);
+    } catch (RuntimeException failure) {
+      transactions.fail(work, "RECONCILIATION_FAILED");
     }
   }
 

@@ -6,12 +6,14 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
-import java.util.UUID;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.UUID;
 
 @Entity
 @Table(name = "external_ticket_option")
 public class ExternalTicketOption {
+  static final Duration MAX_SYNC_AGE = Duration.ofMinutes(10);
   @Id
   UUID id;
   @Column(name = "offer_id", nullable = false)
@@ -28,4 +30,9 @@ public class ExternalTicketOption {
   String syncStatus;
   @Column(name = "synced_at")
   Instant syncedAt;
+
+  boolean hasCurrentAvailability(Instant now) {
+    return "AVAILABLE".equals(syncStatus) && syncedAt != null
+        && syncedAt.isAfter(now.minus(MAX_SYNC_AGE));
+  }
 }

@@ -85,10 +85,12 @@ public class ExternalTicketDelivery extends ServiceSuperclass {
     String mail = checkout.deliverySentAt != null ? "SENT"
         : checkout.deliveryAttemptedAt != null ? "REVIEW" : "PENDING";
     return new OrderDetails(checkout.selection.providerCode, checkout.providerOrderRef,
-        checkout.state.name(), checkout.paidAt != null, mail);
+        checkout.state.name(), checkout.paidAt != null, mail, checkout.reviewReason,
+        checkout.selection.environment, checkout.paidMinor, checkout.retailTotalMinor);
   }
 
   public record Delivery(long orderId, String email, String url) {}
   public record TicketDocument(String offer, String variant, Instant entry, List<String> codes) {}
-  public record OrderDetails(String provider, String providerOrderRef, String state, boolean paid, String delivery) {}
+  public record OrderDetails(String provider, String providerOrderRef, String state, boolean paid, String delivery,
+                             String reviewReason, String environment, Integer paidMinor, int totalMinor) {}
 }

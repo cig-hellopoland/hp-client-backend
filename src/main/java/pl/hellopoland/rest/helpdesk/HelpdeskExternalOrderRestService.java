@@ -14,6 +14,7 @@ import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import pl.hellopoland.externaltickets.ExternalTicketDelivery;
 import pl.hellopoland.externaltickets.ExternalTicketMailer;
+import pl.hellopoland.externaltickets.ExternalCheckoutWorker;
 
 @Stateless
 @Path("/helpdesk/integrations/external/orders/{hash}")
@@ -25,6 +26,8 @@ public class HelpdeskExternalOrderRestService {
   ExternalTicketDelivery tickets;
   @Inject
   ExternalTicketMailer mailer;
+  @Inject
+  ExternalCheckoutWorker checkout;
 
   @GET
   public Response inspect(@PathParam("hash") String hash) {
@@ -36,5 +39,12 @@ public class HelpdeskExternalOrderRestService {
   public Response resend(@PathParam("hash") String hash) {
     mailer.resend(hash);
     return Response.noContent().build();
+  }
+
+  @POST
+  @Path("/reconcile")
+  public Response reconcile(@PathParam("hash") String hash) {
+    checkout.reconcile(hash);
+    return Response.ok(tickets.inspect(hash)).header("Cache-Control", "no-store").build();
   }
 }
