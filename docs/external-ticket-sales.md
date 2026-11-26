@@ -70,6 +70,8 @@ Chargeback, niezgodna kwota wpłaty i historyczny stan weryfikacji bez znanej pr
 
 ## Wdrożenie testowe
 
+Plan całej operacji, kontrolowane skrypty SQL i instalator WP przygotowano w `hellopoland-docs/operations/2026-11-26-biledo-plan-wdrozenia-tst.md`. Generator i lokalne testy materiałów są w `scripts/biledo-tst/`; artefakty migracji trafiają do głównego `upload_tmp/2026-11-26-biledo-tst/`. Nie są to buildy aplikacji ani dowód wdrożenia na serwer.
+
 1. W bazie HP wykonać w kolejności `add_ticket_provider_dictionary.sql`, `add_external_ticket_sales.sql`, `add_external_catalog_links.sql`, `add_external_ticket_delivery.sql`, `add_external_checkout_review.sql`, `add_biledo_extended_sales.sql` i `add_external_refund_delivery.sql`. Dwie ostatnie dodają parametry miejsc, akceptację regulaminów, historię zwrotów i kolejkę maili po zwrocie. Migracje można ponowić.
 2. Udostępnić backend HP, a następnie Helpdesk i WordPress. Sprzedaż Biledo jest domyślnie wyłączona. Adapter pilotażu używa `BILEDO_ENVIRONMENT=sandbox` i `BILEDO_ENABLE_SANDBOX_CHECKOUT=true`. Testowe zamówienie tworzy transakcję tylko przy adresie `https://openapi.sandbox.tpay.com`. Na TST ustawić odrębne dane konta TPay i przekierowanie poczty do skrzynki testowej. [Środowiska TPay](https://docs-api.tpay.com/pl/first-steps/environments/)
 3. W Helpdesku przygotować ofertę pod testowym obiektem. Włączyć wariant, opublikować ofertę i poczekać na potwierdzenie synchronizacji. Przejść zakup gościa i użytkownika od wyboru wariantu do odebrania biletu oraz skanu dokumentu. Sprawdzić także zakup HelloTicket, ponowioną wpłatę, wygaśnięcie rezerwacji, zwrot i ponowną wysyłkę.
