@@ -21,4 +21,9 @@ public class ExternalTicketRefund {
   @Column(name = "payment_attempted", nullable = false) boolean paymentAttempted;
   @Column(nullable = false) boolean processing;
   @Column(name = "next_check_at", nullable = false) Instant nextCheckAt;
+  @Column(name = "mail_attempt_id", length = 64) String mailAttemptId;
+  @Column(name = "mail_attempted_at") Instant mailAttemptedAt;
+  @Column(name = "mail_sent_at") Instant mailSentAt;
+  @Column(name = "mail_attempted_by") String mailAttemptedBy;
+  @Column(name = "mail_review", nullable = false) boolean mailReview;
 }

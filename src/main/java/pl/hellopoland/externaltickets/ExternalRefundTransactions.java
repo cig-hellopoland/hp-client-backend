@@ -25,7 +25,8 @@ public class ExternalRefundTransactions extends ServiceSuperclass {
           var refund = refunds.stream().filter(row -> row.ticketRef.equals(ticket.ticketRef)).findFirst().orElse(null);
           return new TicketView(ticket.ticketRef, ticket.providerStatus, refund == null ? null : refund.id,
               refund == null ? null : refund.state, refund == null ? null : refund.paymentRef,
-              checkout.retailTotalMinor / checkout.quantity);
+              checkout.retailTotalMinor / checkout.quantity,
+              refund == null ? null : ExternalRefundDelivery.status(refund), refund == null ? null : refund.mailSentAt);
         }).toList();
   }
 
@@ -111,7 +112,7 @@ public class ExternalRefundTransactions extends ServiceSuperclass {
     if (!refund.processing || !Objects.equals(refund.nextCheckAt, work.lease())) return;
     refund.processing = false;
     refund.state = state;
-    refund.nextCheckAt = Instant.now().plusSeconds(60);
+    refund.nextCheckAt = Instant.ofEpochSecond((Instant.now().getEpochSecond() / 600 + 1) * 600);
     if (paymentRef != null) {
       refund.paymentRef = paymentRef;
       refund.paymentAttempted = true;
@@ -148,7 +149,8 @@ public class ExternalRefundTransactions extends ServiceSuperclass {
     return ticket;
   }
 
-  public record TicketView(String reference, String providerStatus, UUID refundId, String refundState, String paymentRef, int amountMinor) {}
+  public record TicketView(String reference, String providerStatus, UUID refundId, String refundState, String paymentRef,
+                           int amountMinor, String mailStatus, Instant mailSentAt) {}
   public record Work(UUID id, String state, Instant lease, String orderRef, String paymentTransaction,
                      ExternalTicketSelection selection, String ticketRef, int amountMinor, String note, String paymentRef,
                      boolean paymentAttempted) {}

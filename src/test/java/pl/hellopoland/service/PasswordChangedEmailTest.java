@@ -17,9 +17,11 @@ import static org.junit.Assert.*;
 
 /** Exercises MIME construction and the SMTP envelope without making any network requests. */
 public class PasswordChangedEmailTest {
+  private Properties lastSessionProperties;
   private final EmailService service = new EmailService() {
     @Override
     protected Session createSessionForEmail(Properties properties) {
+      lastSessionProperties = properties;
       Session session = Session.getInstance(properties);
       try {
         session.setProvider(new Provider(Provider.Type.TRANSPORT, "smtp",
@@ -89,6 +91,20 @@ public class PasswordChangedEmailTest {
     assertEquals("customer@example.com", address(Message.RecipientType.TO));
     assertNull(RecordingTransport.message.getRecipients(Message.RecipientType.CC));
     assertEquals(1, RecordingTransport.envelope.length);
+  }
+
+  @Test
+  public void refundMailUsesBoundedSmtpAndTheExistingTestRecipientRedirect() throws Exception {
+    System.setProperty("mail.redirect.all.to", "test-inbox@example.com");
+    service.sendEmailWithTimeout(new Email("customer@example.com", "Zwrot", "Kwota: 12,30 PLN"), 30000);
+    assertEquals("test-inbox@example.com", address(Message.RecipientType.TO));
+    assertNull(RecordingTransport.message.getRecipients(Message.RecipientType.CC));
+    assertEquals(1, RecordingTransport.envelope.length);
+    assertEquals("30000", lastSessionProperties.getProperty("mail.smtp.connectiontimeout"));
+    assertEquals("30000", lastSessionProperties.getProperty("mail.smtp.timeout"));
+    assertEquals("30000", lastSessionProperties.getProperty("mail.smtp.writetimeout"));
+    service.sendEmail(new Email("customer@example.com", "Normalny", "Body"));
+    assertNull(lastSessionProperties.getProperty("mail.smtp.timeout"));
   }
 
   @Test

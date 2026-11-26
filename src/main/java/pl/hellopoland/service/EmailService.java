@@ -2,6 +2,8 @@ package pl.hellopoland.service;
 
 import jakarta.ejb.LocalBean;
 import jakarta.ejb.Stateless;
+import jakarta.ejb.TransactionAttribute;
+import jakarta.ejb.TransactionAttributeType;
 import jakarta.mail.*;
 import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeBodyPart;
@@ -47,6 +49,13 @@ public class EmailService extends ServiceSuperclass {
     sendEmail(parameterObject, senderName, true);
   }
 
+  @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
+  public void sendEmailWithTimeout(Email parameterObject, int timeoutMillis)
+      throws MessagingException, UnsupportedEncodingException {
+    if (timeoutMillis <= 0) throw new IllegalArgumentException("Positive mail timeout required");
+    sendEmail(parameterObject, MAIL_PERSONAL, false, timeoutMillis);
+  }
+
   public void sendPasswordChangedEmail(String login, String password) {
     String helpdesk = StringUtils.trimToNull(
         System.getProperty("mail.partner.credentials.recipient"));
@@ -76,6 +85,11 @@ public class EmailService extends ServiceSuperclass {
 
   private void sendEmail(Email parameterObject, String senderName, boolean html)
       throws MessagingException, UnsupportedEncodingException {
+    sendEmail(parameterObject, senderName, html, 0);
+  }
+
+  private void sendEmail(Email parameterObject, String senderName, boolean html, int timeoutMillis)
+      throws MessagingException, UnsupportedEncodingException {
     String recipientEmail = redirectRecipientIfConfigured(parameterObject.recipientEmail);
     if (!Boolean.TRUE.toString().equals(System.getProperty(MAIL_SMTP_ENABLED_PROPERTY))) {
       logger.log(Level.WARNING, "SMTP Integration is disabled");
@@ -87,7 +101,13 @@ public class EmailService extends ServiceSuperclass {
       return;
     }
 
-    var session = createSessionForEmail(getSessionProperties());
+    var mailProperties = getSessionProperties();
+    if (timeoutMillis > 0) {
+      for (String name : new String[]{"mail.smtp.connectiontimeout", "mail.smtp.timeout", "mail.smtp.writetimeout"}) {
+        mailProperties.setProperty(name, Integer.toString(timeoutMillis));
+      }
+    }
+    var session = createSessionForEmail(mailProperties);
     var message = new MimeMessage(session);
     try {
       message

@@ -17,6 +17,7 @@ import pl.hellopoland.externaltickets.ExternalTicketMailer;
 import pl.hellopoland.externaltickets.ExternalCheckoutWorker;
 import pl.hellopoland.externaltickets.ExternalRefundTransactions;
 import pl.hellopoland.externaltickets.ExternalRefundWorker;
+import pl.hellopoland.externaltickets.ExternalRefundMailer;
 import jakarta.ws.rs.Consumes;
 
 @Stateless
@@ -33,6 +34,7 @@ public class HelpdeskExternalOrderRestService {
   ExternalCheckoutWorker checkout;
   @Inject ExternalRefundTransactions refunds;
   @Inject ExternalRefundWorker refundWorker;
+  @Inject ExternalRefundMailer refundMailer;
 
   @GET
   @Path("/tickets")
@@ -59,6 +61,15 @@ public class HelpdeskExternalOrderRestService {
   public static class RefundRequest {
     public String note;
     public String paymentReference;
+    public String requestKey;
+  }
+
+  @POST
+  @Path("/refunds/{id}/mail")
+  @Consumes(MediaType.APPLICATION_JSON)
+  public Response refundMail(@PathParam("hash") String hash, @PathParam("id") java.util.UUID id, RefundRequest request) {
+    refundMailer.resend(hash, id, request == null ? null : request.requestKey);
+    return tickets(hash);
   }
 
   @GET

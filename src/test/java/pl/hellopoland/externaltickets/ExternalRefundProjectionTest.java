@@ -15,11 +15,16 @@ public class ExternalRefundProjectionTest {
   public void partialRefundKeepsOnlyOtherActiveTicketsAndFullRefundWaitsForEveryPayment() {
     var db = new Database();
     db.finish(db.work(0), "PROVIDER_CONFIRMED", null, true);
+    assertNull(ExternalRefundDelivery.status(db.refunds.get(0)));
+    assertTrue(db.refunds.get(0).nextCheckAt.isAfter(Instant.now()));
+    assertTrue(db.refunds.get(0).nextCheckAt.isBefore(Instant.now().plusSeconds(601)));
+    assertEquals(0, db.refunds.get(0).nextCheckAt.getEpochSecond() % 600);
     assertEquals(List.of("0000000000000002"), db.entry.getNumbers());
     assertEquals(ExternalCheckout.State.ISSUED, db.checkout.state);
     assertEquals(Order.Status.CONFIRMED, db.order.getStatus());
     assertEquals("sold", db.tickets.get(1).providerStatus);
     db.finish(db.work(0), "REFUNDED", "rf_1", true);
+    assertEquals("PENDING", ExternalRefundDelivery.status(db.refunds.get(0)));
     db.finish(db.work(1), "PROVIDER_CONFIRMED", null, true);
     assertTrue(db.entry.getNumbers().isEmpty());
     assertEquals(ExternalCheckout.State.REFUND_PENDING, db.checkout.state);

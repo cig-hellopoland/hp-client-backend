@@ -6,6 +6,8 @@ w tym pliku. Zmiany przygotowywane do następnego wydania zapisujemy w sekcji
 
 ## Unreleased
 
+- Uzupełniono zwroty zewnętrznych biletów o kolejkę maili po zakończeniu zwrotu TPay, stan i świadome ponawianie wysyłki w Helpdesku. Próby SMTP są trwałe i nie ponawiają wypłaty; odpytywanie zwrotów oraz kolejka maili działają co 10 minut. Wymagana migracja `add_external_refund_delivery.sql` po `add_biledo_extended_sales.sql`; funkcja pozostaje w sandboxie.
+
 - Dodano podpowiedzi istniejących partnerów, obiektów i ofert przed importem Biledo oraz ponowną walidację zatwierdzonej listy w transakcji. Równoczesne importy nie tworzą rekordu na podstawie nieaktualnego sprawdzenia; dostawca oferty i właściciel obiektu pozostają kontrolowani.
 
 - Rozszerzono sandbox Biledo o limitowane pule, miejsca numerowane, blokady koszyka i wersjonowane akceptacje regulaminów. Import i zatwierdzenie wariantów pozostają ręczne.

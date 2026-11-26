@@ -17,7 +17,7 @@ public class ExternalRefundWorker {
   @Inject ExternalTicketAdapters adapters;
   @Inject TPayClient payments;
 
-  @Schedule(hour = "*", minute = "*", persistent = false)
+  @Schedule(hour = "*", minute = "*/10", persistent = false)
   public void run() {
     for (var id : transactions.due()) {
       var work = transactions.claim(id, null, false);
@@ -49,7 +49,9 @@ public class ExternalRefundWorker {
         default -> transactions.finish(work, "REVIEW", null, false);
       }
     } catch (RuntimeException failure) {
-      transactions.finish(work, "REVIEW", null, false);
+      // Reading a pending status is safe to retry; an uncertain write needs reconciliation.
+      boolean readOnly = Set.of("PROVIDER_PENDING", "TPAY_PENDING").contains(work.state());
+      transactions.finish(work, readOnly ? work.state() : "REVIEW", work.paymentRef(), false);
     }
   }
 

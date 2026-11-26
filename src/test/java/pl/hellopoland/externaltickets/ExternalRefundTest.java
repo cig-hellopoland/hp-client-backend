@@ -67,6 +67,20 @@ public class ExternalRefundTest {
     assertEquals(0, fixture.payments.requests);
   }
 
+  @Test
+  public void transientStatusReadFailuresStayQueuedWithoutAnotherRefundRequest() {
+    var fixture = new Fixture();
+    fixture.adapter.failRead = true;
+    fixture.worker.process(fixture.work("PROVIDER_PENDING", false, null));
+    assertEquals("PROVIDER_PENDING", fixture.transactions.state);
+    assertEquals(0, fixture.adapter.requests);
+    fixture.payments.failRead = true;
+    fixture.worker.process(fixture.work("TPAY_PENDING", true, "rf_test"));
+    assertEquals("TPAY_PENDING", fixture.transactions.state);
+    assertEquals("rf_test", fixture.transactions.paymentRef);
+    assertEquals(0, fixture.payments.requests);
+  }
+
   private static class Fixture {
     final ExternalRefundWorker worker = new ExternalRefundWorker();
     final Transactions transactions = new Transactions();
@@ -111,10 +125,12 @@ public class ExternalRefundTest {
     int requests;
     boolean sandbox = true;
     boolean failRequest;
+    boolean failRead;
     String status = "pending";
     BigDecimal amount = new BigDecimal("10.00");
     @Override public boolean usesSandbox() { return sandbox; }
     @Override public List<Refund> sandboxRefunds(String transaction) {
+      if (failRead) throw new IllegalStateException("Read unavailable");
       return List.of(new Refund("rf_test", status, amount, "PLN"));
     }
     @Override public Refund sandboxRefund(String transaction, BigDecimal value, Set<String> existing) {
@@ -126,6 +142,7 @@ public class ExternalRefundTest {
 
   private static class Adapter implements ExternalTicketAdapter {
     int requests;
+    boolean failRead;
     String status = "refund_requested";
     @Override public String providerCode() { return "OTHER_VENDOR"; }
     @Override public boolean canRead(String env) { return true; }
@@ -136,6 +153,9 @@ public class ExternalRefundTest {
     @Override public void settle(String ref) { throw new AssertionError(); }
     @Override public List<IssuedTicket> fetchTickets(String ref, ExternalTicketSelection choice) { throw new AssertionError(); }
     @Override public void requestRefund(String order, String ticket, String note) { requests++; }
-    @Override public String ticketStatus(String order, String ticket) { return status; }
+    @Override public String ticketStatus(String order, String ticket) {
+      if (failRead) throw new IllegalStateException("Read unavailable");
+      return status;
+    }
   }
 }
