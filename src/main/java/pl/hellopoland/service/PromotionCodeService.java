@@ -38,6 +38,7 @@ import java.math.RoundingMode;
 import java.text.SimpleDateFormat;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collection;
@@ -62,6 +63,8 @@ public class PromotionCodeService extends ServiceSuperclass {
   private static final String TARGET_CART = "CART";
   private static final String TARGET_ITEMS = "ITEMS";
   private static final int RESERVATION_MINUTES = 30;
+  private static final DateTimeFormatter PROMOTION_DATE_TIME =
+      DateTimeFormatter.ofPattern("dd.MM.yyyy 'o' HH:mm").withZone(PromotionCampaign.CODE_VALIDITY_ZONE);
 
   public PromotionCodeValidationORO validate(PromotionCodeValidationIRO iro) {
     if (iro == null || iro.code == null || iro.code.isBlank()) {
@@ -78,7 +81,7 @@ public class PromotionCodeService extends ServiceSuperclass {
     }
 
     PromotionCampaign campaign = code.getPromotionCampaign();
-    PromotionCodeValidationORO campaignValidation = validateCampaign(campaign);
+    PromotionCodeValidationORO campaignValidation = validateCampaign(campaign, new Date());
     if (campaignValidation.isInvalid()) {
       return campaignValidation;
     }
@@ -235,29 +238,24 @@ public class PromotionCodeService extends ServiceSuperclass {
     }
   }
 
-  private PromotionCodeValidationORO validateCampaign(PromotionCampaign campaign) {
+  PromotionCodeValidationORO validateCampaign(PromotionCampaign campaign, Date now) {
     if (campaign.getStatus() != PromotionStatus.ACTIVE) {
       return invalid("PROMOTION_NOT_ACTIVE",
           "Kod jest poprawny, ale promocja nie jest obecnie aktywna.");
     }
 
-    Date now = new Date();
     if (campaign.getValidFrom().after(now)) {
       return invalid("PROMOTION_NOT_STARTED",
           "Kod jest poprawny, ale promocja rozpocznie się "
-              + formatPromotionDateTime(campaign.getValidFrom()) + ".");
+              + PROMOTION_DATE_TIME.format(campaign.getValidFrom().toInstant()) + ".");
     }
     if (campaign.getValidTo().before(now)) {
       return invalid("PROMOTION_EXPIRED",
           "Kod jest poprawny, ale promocja zakończyła się "
-              + formatPromotionDateTime(campaign.getValidTo()) + ".");
+              + PROMOTION_DATE_TIME.format(campaign.getValidTo().toInstant()) + ".");
     }
 
     return PromotionCodeValidationORO.valid();
-  }
-
-  private String formatPromotionDateTime(Date date) {
-    return new SimpleDateFormat("dd.MM.yyyy 'o' HH:mm").format(date);
   }
 
   private PromotionCodeValidationORO validateLimits(PromotionCampaign campaign, PromotionCode code) {

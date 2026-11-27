@@ -3,7 +3,9 @@ package pl.hellopoland.rest.dto;
 import pl.hellopoland.enums.PromotionScopeType;
 import pl.hellopoland.enums.PromotionStatus;
 import pl.hellopoland.enums.PromotionType;
+import pl.hellopoland.rest.PromotionDateAdapter;
 
+import jakarta.json.bind.annotation.JsonbTypeAdapter;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Date;
@@ -16,7 +18,9 @@ public class PromotionCampaignHelpdeskDTO {
   public PromotionType promotionType;
   public PromotionStatus status;
   public PromotionScopeType scopeType;
+  @JsonbTypeAdapter(PromotionDateAdapter.class)
   public Date validFrom;
+  @JsonbTypeAdapter(PromotionDateAdapter.class)
   public Date validTo;
   public Date ticketValidTo;
   public Integer globalLimit;

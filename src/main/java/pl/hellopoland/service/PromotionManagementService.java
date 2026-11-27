@@ -1141,10 +1141,14 @@ public class PromotionManagementService extends ServiceSuperclass {
     if (dto.validFrom == null || dto.validTo == null || dto.validTo.before(dto.validFrom)) {
       throw new ConflictingException("Podaj poprawny okres obowiązywania promocji.");
     }
-    if (dto.promotionType == PromotionType.TICKET
-        && (dto.ticketValidTo == null || dto.ticketValidTo.before(dto.validTo))) {
-      throw new ConflictingException(
-          "Data ważności biletów musi przypadać nie wcześniej niż koniec promocji.");
+    if (dto.promotionType == PromotionType.TICKET) {
+      LocalDate lastPromotionDay = dto.validTo.toInstant()
+          .atZone(PromotionCampaign.CODE_VALIDITY_ZONE).toLocalDate();
+      if (dto.ticketValidTo == null || dto.ticketValidTo.toInstant()
+          .atZone(ZoneId.systemDefault()).toLocalDate().isBefore(lastPromotionDay)) {
+        throw new ConflictingException(
+            "Data ważności biletów musi przypadać nie wcześniej niż koniec promocji.");
+      }
     }
     if (dto.promotionType == PromotionType.TICKET && dto.scopeType == PromotionScopeType.GLOBAL) {
       throw new ConflictingException("Promocja biletowa nie może być globalna.");

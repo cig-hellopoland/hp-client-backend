@@ -110,7 +110,7 @@ Wejście: [PromotionCampaignHelpdeskDTO](../src/main/java/pl/hellopoland/rest/dt
 | `promotionType` | `TICKET`, `PERCENT`, `AMOUNT` |
 | `scopeType` | `MANUAL`, `TAG`, `GLOBAL`; `TICKET + GLOBAL` jest odrzucane |
 | `validFrom`, `validTo` | Obie wymagane; koniec nie może poprzedzać początku. Określają czas użycia kodu |
-| `ticketValidTo` | Wymagane dla `TICKET`, nie wcześniej niż `validTo`; graniczny dzień wizyty. Dla innych typów serwis zapisuje `null` |
+| `ticketValidTo` | Wymagane dla `TICKET`. Ostatni dzień wizyty musi przypadać co najmniej w dniu zakończenia promocji według czasu polskiego. Dla innych typów serwis zapisuje `null` |
 | `discountPercent` | Wymagane dla `PERCENT`; skrypt schematu ogranicza do `(0,100]` |
 | `discountAmountGross` | Wymagane dla `AMOUNT`, kwota w groszach; skrypt schematu wymaga wartości dodatniej |
 | `requiredTicketQuantity`, `grantedTicketQuantity` | Próg i przyznawana liczba biletów `TICKET`; brak wartości jest w walidacji traktowany jako `1` |
@@ -123,7 +123,13 @@ Wejście: [PromotionCampaignHelpdeskDTO](../src/main/java/pl/hellopoland/rest/dt
 
 `PUT /{id}` ponownie wymaga nazwy, typu, zakresu i dat. Obsługuje `targetSetup`, ale nie tworzy na nowo kodów ani pul z `codeSetup`/`ticketPoolSetup`. Właściwe operacje mają osobne endpointy.
 
-[DateCustomAdapter](../src/main/java/pl/hellopoland/rest/DateCustomAdapter.java) używa formatu **`yyyy-MM-dd'T'HH:mm`**, np. `2026-11-01T09:00`, bez strefy w tekście. Używana jest domyślna strefa JVM. Także normalizacja dni pul i porównanie dnia wizyty używają `ZoneId.systemDefault()`. Nie zakładamy na tej podstawie wymuszonego `Europe/Warsaw`.
+`validFrom` i `validTo` przyjmują ISO 8601 z przesunięciem, np. `2026-11-20T12:00:00+01:00`, i wracają z API w UTC, w tym przykładzie jako `2026-11-20T11:00:00Z`. [PromotionDateAdapter](../src/main/java/pl/hellopoland/rest/PromotionDateAdapter.java) nadal przyjmuje starsze wartości bez przesunięcia i odczytuje je w domyślnej strefie JVM z dokładnością do minuty.
+
+Helpdesk interpretuje godziny formularza według `Europe/Warsaw` i pokazuje w tej strefie listę oraz szczegóły. Wiosną formularz odrzuca godziny pominięte podczas zmiany czasu. Jesienią przy podaniu godziny powtarzającej się wybiera jej późniejsze wystąpienie i pokazuje tę informację pod polem. Komunikaty walidacji kodu również podają czas polski.
+
+Graniczny dzień wizyty, daty pul i pozostałe daty API zachowują dotychczasową reprezentację. [DateCustomAdapter](../src/main/java/pl/hellopoland/rest/DateCustomAdapter.java) przekazuje je w formacie `yyyy-MM-dd'T'HH:mm` z domyślną strefą JVM. Helpdesk przekazuje wybrany ostatni dzień wizyty jako godzinę `23:59` w tym formacie.
+
+Wdrożyć najpierw backend HP `2.0.20.28`, następnie Helpdesk `1.6.8`. Przed odbiorem porównać godziny po zapisaniu szkicu i ponownym odczycie z API. Dla istniejących kampanii zgłoszonych jako przesunięte porównać zapisane chwile z ustalonym harmonogramem przed korektą danych.
 
 `validTo` jest granicą chwili walidacji kodu, a nie automatycznie końcem ważności biletu. Dzień `ticketValidTo` jest w porównaniu wizyty włączony w całości. Brak daty w koszyku nie blokuje samej walidacji kodu, ale data promocyjnego biletu musi przejść kontrolę przy wiązaniu zamówienia.
 
@@ -211,7 +217,7 @@ Przy wyjątku serwis ustawia `ERROR` i ponownie rzuca wyjątek. Nie jest to gwar
 
 ## 9. Przykładowe żądania administracyjne
 
-ID i daty są przykładowe. Do testów należy użyć istniejących danych TST i okresu obejmującego chwilę testowania. Format dat odpowiada adapterowi minutowemu.
+ID i daty są przykładowe. Do testów należy użyć istniejących danych TST i okresu obejmującego chwilę testowania.
 
 ### Kampania TICKET przygotowywana etapami
 
@@ -223,8 +229,8 @@ ID i daty są przykładowe. Do testów należy użyć istniejących danych TST i
   "promotionType": "TICKET",
   "scopeType": "MANUAL",
   "status": "DRAFT",
-  "validFrom": "2026-11-01T00:00",
-  "validTo": "2026-11-30T23:59",
+  "validFrom": "2026-11-01T00:00:00+01:00",
+  "validTo": "2026-11-30T23:59:00+01:00",
   "ticketValidTo": "2026-12-31T23:59",
   "globalLimit": 100,
   "codeLimit": 1,
@@ -266,8 +272,8 @@ Na końcu `PATCH /{id}/status` z `{"status":"ACTIVE"}`. Jeśli ma to być jedna 
   "promotionType": "PERCENT",
   "scopeType": "GLOBAL",
   "status": "DRAFT",
-  "validFrom": "2026-11-01T00:00",
-  "validTo": "2026-11-30T23:59",
+  "validFrom": "2026-11-01T00:00:00+01:00",
+  "validTo": "2026-11-30T23:59:00+01:00",
   "discountPercent": 10,
   "codeSetup": {"fixedCode": "TEST-10", "maxRedemptions": 100}
 }
@@ -357,15 +363,15 @@ Istnienie tych plików nie potwierdza ich wykonania. Przy zmianie aplikacji por�
 
 ### Istniejące testy
 
-[PromotionManagementServiceTest](../src/test/java/pl/hellopoland/service/PromotionManagementServiceTest.java) sprawdza m.in. daty pul, granicę ważności, dodatnią cenę oraz liczbę generatora. [PromotionCodeServiceTest](../src/test/java/pl/hellopoland/service/PromotionCodeServiceTest.java) sprawdza graniczny dzień wizyty. Nie są to pełne testy endpointów, migracji ani współpracy z rzeczywistym HT.
+[PromotionManagementServiceTest](../src/test/java/pl/hellopoland/service/PromotionManagementServiceTest.java) sprawdza m.in. daty pul, granicę ważności, dodatnią cenę oraz liczbę generatora. [PromotionCodeServiceTest](../src/test/java/pl/hellopoland/service/PromotionCodeServiceTest.java) obejmuje graniczny dzień wizyty oraz obie granice ważności kodu w dniu wiosennej zmiany czasu. [PromotionDateAdapterTest](../src/test/java/pl/hellopoland/rest/PromotionDateAdapterTest.java) sprawdza odczyt przesunięć i zgodność starszego formatu.
 
 Z katalogu `hp-client-backend`, przy przygotowanym JDK 21, Maven i zależnościach, można uruchomić:
 
 ```sh
-mvn -P tst -Dtest=PromotionManagementServiceTest,PromotionCodeServiceTest test
+mvn -P tst -Dtest=PromotionDateAdapterTest,PromotionManagementServiceTest,PromotionCodeServiceTest test
 ```
 
-Nie uruchamiano tych testów w ramach aktualizacji tekstu. [promotion-ticket-flow.http](../src/test/resources/promotion-ticket-flow.http) to historyczny materiał ręczny: zawiera domyślny URL produkcyjny, stare daty i tworzenie MANUAL bez wymaganego `targetSetup`. Przed użyciem trzeba zmienić środowisko, dane oraz payload według tego dokumentu; nie jest gotowym scenariuszem do uruchomienia bez poprawek.
+[promotion-ticket-flow.http](../src/test/resources/promotion-ticket-flow.http) to historyczny materiał ręczny z domyślnym URL produkcyjnym, przykładowymi datami i tworzeniem MANUAL bez wymaganego `targetSetup`. Przed użyciem trzeba zmienić środowisko, dane oraz payload według tego dokumentu.
 
 ### Scenariusze akceptacyjne na przygotowanych danych TST
 

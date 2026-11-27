@@ -14,12 +14,14 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotNull;
 import java.math.BigDecimal;
+import java.time.ZoneId;
 import java.util.Date;
 
 @Entity
 @Table(name = "promotion_campaign")
 public class PromotionCampaign extends ModelSuperclass {
 
+  public static final ZoneId CODE_VALIDITY_ZONE = ZoneId.of("Europe/Warsaw");
   private static final long serialVersionUID = 2312106818703767029L;
 
   @NotNull

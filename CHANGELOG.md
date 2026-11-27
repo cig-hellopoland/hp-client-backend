@@ -31,6 +31,10 @@ w tym pliku. Zmiany przygotowywane do następnego wydania zapisujemy w sekcji
 
 - Raport ostatniej sprzedaży Helpdesku zwraca nazwę biletu i liczbę biletów z pozycji zamówienia.
 
+## 2.0.20.28 — 2026-11-20
+
+- Poprawiono odczyt terminów promocji ze strefą czasową oraz zwracanie ich w UTC. Komunikaty o ważności kodu podają godziny według czasu polskiego.
+
 ## 2.0.20.27 — 2026-11-12
 
 - Dodano osobny zapis masowego wyłączenia flagi „Eksport do Google”. Backend sprawdza dostęp do oferty i zapisuje flagę bez walidacji publikacji oraz biletów.
