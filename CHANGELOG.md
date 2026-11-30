@@ -32,6 +32,11 @@ w tym pliku. Zmiany przygotowywane do następnego wydania zapisujemy w sekcji
 
 - Raport ostatniej sprzedaży Helpdesku zwraca nazwę biletu i liczbę biletów z pozycji zamówienia.
 
+## 2.0.20.36 — 2026-11-30
+
+- Listy partnerów, obiektów i wydarzeń Biledo zawierają zapisane powiązania HP, odczytywane zbiorczo dla strony i rozdzielane według dostawcy, środowiska, partnera i obiektu. Obejmuje to oferty bez terminów oraz starsze powiązania wariantów.
+- Nieaktywne, zablokowane, niejednoznaczne lub niezgodne powiązania są oznaczane do sprawdzenia zamiast pokazywać rekord jako niepołączony. Bez nowej migracji, z wykorzystaniem powiązań ofert z 2.0.20.35.
+
 ## 2.0.20.35 — 2026-11-30
 
 - Dodano trwałe powiązanie wydarzenia dostawcy z ofertą HP, również bez terminów i wariantów; import pojedynczy i zbiorczy korzystają z tej samej tożsamości. Nowa migracja `add_external_offer_catalog_links.sql` przenosi obecne powiązania i odrzuca niejednoznaczne dane.

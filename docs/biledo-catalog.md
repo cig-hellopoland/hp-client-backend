@@ -1,5 +1,7 @@
 # Odczyt katalogu Biledo
 
+Aktualizacja 2.0.20.36 / Helpdesk 1.6.16: [znaczniki zapisanych powiązań HP na listach partnerów, obiektów i ofert Biledo](2026-11-30-biledo-oznaczenia-powiazan.md), widoczne przed wyborem rekordu i po ponownym wejściu.
+
 Aktualizacja 2.0.20.35 / Helpdesk 1.6.15: [import całego partnera i późniejsze uzupełnianie obiektów, ofert oraz wariantów](2026-11-30-biledo-import-zbiorczy.md). Wymaga nowej migracji trwałych powiązań ofert.
 
 Aktualizacja 2.0.20.34: [pule HT a warianty dostawców zewnętrznych i uprawnienia zadania dostępności](2026-11-30-pule-ht-a-warianty-zewnetrzne.md).

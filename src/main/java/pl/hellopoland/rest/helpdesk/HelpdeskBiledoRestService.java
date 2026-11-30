@@ -43,6 +43,7 @@ public class HelpdeskBiledoRestService {
   private ExternalCatalogLinks links;
   @Inject private ExternalCatalogConflicts conflicts;
   @Inject private pl.hellopoland.externaltickets.ExternalOfferCatalog offerCatalog;
+  @Inject private pl.hellopoland.externaltickets.ExternalCatalogStatus catalogStatus;
 
   @GET
   @Path("/partners/{partner}/matches")
@@ -86,22 +87,28 @@ public class HelpdeskBiledoRestService {
 
   @GET
   @Path("/partners")
+  @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
   public Response partners(@DefaultValue("1") @QueryParam("page") int page) {
-    return read(page, () -> catalog.partners(page));
+    return read(page, () -> catalogStatus.annotate(catalog.partners(page), "partners",
+        adapter.providerCode(), catalog.environment(), null));
   }
 
   @GET
   @Path("/partners/{partner}/venues")
+  @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
   public Response venues(@PathParam("partner") UUID partner,
       @DefaultValue("1") @QueryParam("page") int page) {
-    return read(page, () -> catalog.venues(partner, page));
+    return read(page, () -> catalogStatus.annotate(catalog.venues(partner, page), "venues",
+        adapter.providerCode(), catalog.environment(), partner.toString()));
   }
 
   @GET
   @Path("/partners/{partner}/events")
+  @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
   public Response events(@PathParam("partner") UUID partner,
       @DefaultValue("1") @QueryParam("page") int page) {
-    return read(page, () -> catalog.events(partner, page));
+    return read(page, () -> catalogStatus.annotate(catalog.events(partner, page), "offers",
+        adapter.providerCode(), catalog.environment(), partner.toString()));
   }
 
   @GET
