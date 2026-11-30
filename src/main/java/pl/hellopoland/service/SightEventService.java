@@ -1,5 +1,6 @@
 package pl.hellopoland.service;
 
+import jakarta.annotation.security.PermitAll;
 import jakarta.annotation.security.RolesAllowed;
 import org.apache.commons.lang3.tuple.ImmutablePair;
 import org.apache.commons.lang3.tuple.Pair;
@@ -33,6 +34,8 @@ import static java.util.stream.Collectors.*;
 
 @LocalBean
 @Stateless
+// Keep legacy service calls available; method-level restrictions still protect external imports.
+@PermitAll
 public class SightEventService extends ServiceSuperclass {
   @Inject
   ExternalOfferOptions externalOptions;

@@ -32,6 +32,11 @@ w tym pliku. Zmiany przygotowywane do następnego wydania zapisujemy w sekcji
 
 - Raport ostatniej sprzedaży Helpdesku zwraca nazwę biletu i liczbę biletów z pozycji zamówienia.
 
+## 2.0.20.31 — 2026-11-30
+
+- Przywrócono jawne domyślne uprawnienia wywołań wewnętrznego `SightEventService` przez `@PermitAll` na klasie. Dodane dla importu Biledo `@RolesAllowed` na jednej metodzie powodowało w WildFly 34 domyślną blokadę pozostałych metod, w tym listy ofert. Import nadal wymaga root/admin, a endpointy Helpdesku i partnera zachowują własne ograniczenia ról i zakresu. Wymaga tylko ponownego wdrożenia backendu.
+- Dodano regresję kontraktu uprawnień serwisu: odczyt oferty/listy, publiczny market, API partnera, API Helpdesku i zastrzeżenie importu dla administratorów.
+
 ## 2.0.20.30 — 2026-11-30
 
 - Dodano zbiorczy odczyt powiązań systemów biletowych dla partnerów i obiektów oraz dostawcy biletów dla ofert w Helpdesku. Nazwy pochodzą ze słownika `ticket_provider`; odczyt zachowuje zakres dostępu operatora i rozróżnia środowiska. Nie wymaga nowej migracji.
