@@ -56,13 +56,19 @@ public abstract class ServiceSuperclass {
     }
   }
 
+  public static String configurationProperty(String name) {
+    return properties.getProperty(name);
+  }
+
   private static String propertyForLog(Map.Entry<Object, Object> entry) {
     String key = String.valueOf(entry.getKey());
     String normalizedKey = key.toLowerCase(Locale.ROOT);
     boolean sensitive = normalizedKey.contains("password")
         || normalizedKey.contains("secret")
         || normalizedKey.contains("token")
-        || normalizedKey.contains("credential");
+        || normalizedKey.contains("credential")
+        || normalizedKey.equals("biledo.clientkey")
+        || normalizedKey.equals("biledo.clientuuid");
     return key + "=" + (sensitive ? "[REDACTED]" : String.valueOf(entry.getValue()));
   }
 

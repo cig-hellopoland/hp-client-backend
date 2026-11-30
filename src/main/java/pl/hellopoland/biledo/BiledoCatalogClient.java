@@ -41,8 +41,7 @@ public class BiledoCatalogClient {
   }
 
   public String environment() {
-    Config.fromEnvironment();
-    return System.getenv("BILEDO_ENVIRONMENT");
+    return Config.load().environment();
   }
 
   public java.util.Optional<JsonObject> catalogRecord(UUID reference,
@@ -109,8 +108,7 @@ public class BiledoCatalogClient {
 
   boolean configuredFor(String environment) {
     try {
-      Config.fromEnvironment();
-      return environment.equals(System.getenv("BILEDO_ENVIRONMENT"));
+      return environment != null && environment.equals(Config.load().environment());
     } catch (CatalogUnavailable exception) {
       return false;
     }
@@ -151,7 +149,7 @@ public class BiledoCatalogClient {
   }
 
   JsonValue write(String method, String path, JsonObject body) {
-    Config config = Config.fromEnvironment();
+    Config config = Config.load();
     AccessToken token = accessToken(config);
     var payload = body == null ? HttpRequest.BodyPublishers.noBody()
         : HttpRequest.BodyPublishers.ofString(body.toString());
@@ -200,7 +198,7 @@ public class BiledoCatalogClient {
   }
 
   private CatalogResponse get(String path) {
-    Config config = Config.fromEnvironment();
+    Config config = Config.load();
     AccessToken token = accessToken(config);
     HttpResponse<String> response = authorizedGet(config, path, token);
     if (response.statusCode() == 401) {
@@ -291,11 +289,11 @@ public class BiledoCatalogClient {
 
   private record AccessToken(String value, Instant refreshAt) {}
 
-  private record Config(String baseUrl, String clientId, String clientKey) {
-    static Config fromEnvironment() {
-      String environment = System.getenv("BILEDO_ENVIRONMENT");
-      String id = System.getenv("BILEDO_CLIENT_UUID");
-      String key = System.getenv("BILEDO_CLIENT_KEY");
+  private record Config(String environment, String baseUrl, String clientId, String clientKey) {
+    static Config load() {
+      String environment = BiledoConfiguration.value("biledo.environment", "BILEDO_ENVIRONMENT");
+      String id = BiledoConfiguration.value("biledo.clientUuid", "BILEDO_CLIENT_UUID");
+      String key = BiledoConfiguration.value("biledo.clientKey", "BILEDO_CLIENT_KEY");
       if (id == null || id.isBlank() || key == null || key.isBlank()) {
         throw notConfigured();
       }
@@ -304,7 +302,7 @@ public class BiledoCatalogClient {
         case "production" -> "https://api.b2b.biledo.com/shop/v1";
         default -> throw notConfigured();
       };
-      return new Config(baseUrl, id, key);
+      return new Config(environment, baseUrl, id, key);
     }
 
     private static CatalogUnavailable notConfigured() {

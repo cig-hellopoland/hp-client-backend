@@ -31,6 +31,11 @@ w tym pliku. Zmiany przygotowywane do następnego wydania zapisujemy w sekcji
 
 - Raport ostatniej sprzedaży Helpdesku zwraca nazwę biletu i liczbę biletów z pozycji zamówienia.
 
+## 2.0.20.29 — 2026-11-30
+
+- Dodano konfigurację katalogu i zakupów Biledo w podpiętym pliku `local.runtime.properties`: `biledo.environment`, `biledo.clientUuid`, `biledo.clientKey`, `biledo.enableSandboxCheckout`. Wpisy mają pierwszeństwo przed dotychczasowymi zmiennymi środowiskowymi, a UUID i klucz są maskowane w logach konfiguracji. Zmiana nie wymaga migracji ani modyfikacji polecenia uruchamiającego kontener; wymaga nowego WAR-a i restartu backendu.
+- Dodano testy ładowania pliku przy pierwszym użyciu Biledo w osobnym JVM, wyboru źródła konfiguracji, przełącznika sprzedaży sandbox i maskowania danych dostępowych.
+
 ## 2.0.20.28 — 2026-11-20
 
 - Poprawiono odczyt terminów promocji ze strefą czasową oraz zwracanie ich w UTC. Komunikaty o ważności kodu podają godziny według czasu polskiego.

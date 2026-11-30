@@ -2,13 +2,27 @@
 
 Backend HP udostępnia Helpdeskowi katalog partnerów, miejsc, wydarzeń, terminów i ich cenników. Odczyty wymagają roli `admin` albo `root`. Dane katalogowe są pobierane na żądanie. Operator może tworzyć i przypinać rekordy HP oraz zapisywać warianty, ceny i publikację przez zakładkę integracji. Szczegóły procesu zakupowego i migracji opisuje `external-ticket-sales.md`.
 
-Konfigurację przekazujemy procesowi backendu przez zmienne środowiskowe:
+Od wersji backendu **2.0.20.29** konfigurację można podać w tym samym pliku `local.runtime.properties`, z którego korzysta reszta backendu. W istniejącym wdrożeniu TST jest to hostowy `/srv/hpl/tst/config/hpl-tst.config.properties`, już montowany do kontenera i wskazany przez `-Dlocal.runtime.properties=...`.
 
-| Zmienna | Wartość |
-| --- | --- |
-| `BILEDO_ENVIRONMENT` | `sandbox` do testów lub `production` z osobnymi danymi produkcyjnymi |
-| `BILEDO_CLIENT_UUID` | Identyfikator klienta Biledo B2B dla wybranego środowiska |
-| `BILEDO_CLIENT_KEY` | Klucz klienta przekazywany z konfiguracji sekretów danego środowiska |
+```properties
+biledo.environment=sandbox
+biledo.clientUuid=<CLIENT UUID z danych sandbox>
+biledo.clientKey=<CLIENT KEY z danych sandbox>
+biledo.enableSandboxCheckout=true
+```
+
+Wartości wpisujemy bez cudzysłowów i bez nawiasów `< >`. Zmiana pliku wymaga ponownego uruchomienia backendu. Przy istniejącym montowaniu i parametrze JVM nie trzeba zmieniać `docker run`, dodawać `--env-file` ani zmiennych kontenera. Klucz i UUID są maskowane w logowaniu konfiguracji.
+
+Zachowano zgodność ze zmiennymi środowiskowymi. Każdy wpis w properties ma pierwszeństwo przed odpowiadającą zmienną; jawnie pusty wpis nie przywraca wartości z otoczenia:
+
+| Właściwość | Dotychczasowa zmienna | Znaczenie |
+| --- | --- | --- |
+| `biledo.environment` | `BILEDO_ENVIRONMENT` | `sandbox` do testów lub `production` z osobnymi danymi |
+| `biledo.clientUuid` | `BILEDO_CLIENT_UUID` | Identyfikator klienta Biledo B2B |
+| `biledo.clientKey` | `BILEDO_CLIENT_KEY` | Klucz klienta danego środowiska |
+| `biledo.enableSandboxCheckout` | `BILEDO_ENABLE_SANDBOX_CHECKOUT` | `true` włącza zakup wyłącznie w sandboxie; domyślnie wyłączony |
+
+Konfiguracja jest ładowana także wtedy, gdy katalog Biledo zostanie wywołany przed innymi usługami backendu. Adres API nadal wynika z wybranego środowiska; flaga zakupowa nie odblokowuje produkcyjnej sprzedaży.
 
 Brak konfiguracji daje HTTP 503. Błędy połączenia oraz nieoczekiwane odpowiedzi dostawcy dają HTTP 502 z ogólną informacją dla operatora. Token Biledo jest przechowywany tylko w pamięci backendu. Przy HTTP 401 backend odświeża token i raz ponawia odczyt.
 

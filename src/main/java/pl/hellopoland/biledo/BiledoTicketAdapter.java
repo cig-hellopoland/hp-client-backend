@@ -17,7 +17,7 @@ public class BiledoTicketAdapter implements ExternalTicketAdapter {
   @Override public boolean canRead(String environment) { return client.configuredFor(environment); }
   @Override public boolean canSell(String environment) {
     return "sandbox".equals(environment) && canRead(environment)
-        && "true".equalsIgnoreCase(System.getenv("BILEDO_ENABLE_SANDBOX_CHECKOUT"));
+        && BiledoConfiguration.sandboxCheckoutEnabled();
   }
 
   @Override public PurchaseDetails purchaseDetails(ExternalTicketSelection selection) {
