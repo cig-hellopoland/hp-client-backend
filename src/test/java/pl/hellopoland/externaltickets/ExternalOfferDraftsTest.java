@@ -46,9 +46,10 @@ public class ExternalOfferDraftsTest {
         });
     service.offers = new SightEventService() {
       @Override
-      public SightEvent createExternalDraft(Sight sight, String name, String provider) {
+      public SightEvent createExternalDraft(Sight sight, String name, String provider, String description) {
         assertSame(parent, sight);
         assertEquals("BILEDO", provider);
+        offer.setDescription(ExternalCatalogContent.description(description));
         return offer;
       }
     };
@@ -66,8 +67,10 @@ public class ExternalOfferDraftsTest {
       service.addVariant(10, "Wystawa", 4900, first, "Normalny");
       fail("A new offer must require a current duplicate review");
     } catch (ConflictingException expected) { assertTrue(options.isEmpty()); }
-    var newOffer = service.addVariant(10, null, "Wystawa", 4900, first, "Normalny", "reviewed");
+    var newOffer = service.addVariant(10, null, "Wystawa", 4900, first, "Normalny", "reviewed", "Pierwszy opis");
     var repeated = service.addVariant(10, "Wystawa", 4900, first, "Normalny");
+    service.addVariant(10, null, "Wystawa", 4900, first, "Normalny", null, "Opis zmieniony u dostawcy");
+    assertEquals("Pierwszy opis", offer.getDescription());
     offer.setPublished(true);
     var laterTerm = service.addVariant(10, "Wystawa", 4900, second, "Normalny");
 

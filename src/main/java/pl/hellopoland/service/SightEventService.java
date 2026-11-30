@@ -229,11 +229,17 @@ public class SightEventService extends ServiceSuperclass {
 
   @RolesAllowed({"root", "admin"})
   public SightEvent createExternalDraft(Sight sight, String name, String provider) {
+    return createExternalDraft(sight, name, provider, null);
+  }
+
+  @RolesAllowed({"root", "admin"})
+  public SightEvent createExternalDraft(Sight sight, String name, String provider, String description) {
     if (provider == null || provider.isBlank() || TicketProvider.HELLOTICKET.equals(provider)) {
       throw new ConflictingException("Wybierz dostawcę zewnętrznego.");
     }
     var dto = new SightEventDTO();
     dto.name = name;
+    dto.description = pl.hellopoland.externaltickets.ExternalCatalogContent.description(description);
     if (sight.getLocation() != null) {
       dto.location = DtoMapper.getDTO(sight.getLocation());
     }
@@ -834,6 +840,39 @@ public class SightEventService extends ServiceSuperclass {
       return;
     }
     logger.log(Level.INFO, "SightEvent [id=" + bo.getId() + "] doesn't have a pdf file ");
+  }
+
+  /** Public listings use the recorded supplier, never the presence/absence of an HT pool. */
+  public List<SightEventDTO> filterAvailableOnPortal(Collection<SightEvent> offers,
+      List<SightEventDTO> dtos, Date fromDate, Date toDate) {
+    if (dtos == null || dtos.isEmpty()) return List.of();
+    var external = offers.stream().filter(offer -> offer.getTicketProviderCode() != null
+        && !TicketProvider.HELLOTICKET.equals(offer.getTicketProviderCode())).toList();
+    Set<Long> externalIds = external.stream().map(SightEvent::getId).collect(toSet());
+    var eligible = external.stream().filter(offer -> offer.getSight() != null
+        && offer.isAccessible() && offer.isAvailable()).map(SightEvent::getId).toList();
+    Map<Long, Integer> prices = Map.of();
+    if (!eligible.isEmpty()) {
+      var now = java.time.Instant.now();
+      var from = fromDate == null || fromDate.toInstant().isBefore(now) ? now : fromDate.toInstant();
+      var until = toDate == null ? java.time.Instant.parse("9999-12-31T00:00:00Z")
+          : toDate.toInstant().atZone(ZoneId.of("Europe/Warsaw")).toLocalDate()
+              .plusDays(1).atStartOfDay(ZoneId.of("Europe/Warsaw")).toInstant();
+      if (from.isBefore(until)) prices = externalOptions.minimumPrices(eligible, from, until);
+    }
+    var result = new ArrayList<SightEventDTO>();
+    for (var dto : dtos) {
+      if (externalIds.contains(dto.id)) {
+        Integer price = prices.get(dto.id);
+        dto.minPrice = price;
+        dto.minDiscountPrice = null;
+        if (price != null) result.add(dto);
+      } else if (isAvailable(dto, null, null)) {
+        // Preserve the existing HT pool checks, including their original date handling.
+        result.add(dto);
+      }
+    }
+    return result;
   }
 
   public boolean isAvailable(SightEventDTO dto, Date fromDate, Date toDate) {

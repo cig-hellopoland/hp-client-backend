@@ -59,9 +59,7 @@ public class SightEventServiceMarketAPI {
         .map(DtoMapper::getDTOWithTags)
         .collect(Collectors.toList());
     service.fetchTicketPoolDefinitions(bos.items, dtos, false, true);
-    dtos = dtos.stream()
-        .filter(dto -> service.isAvailable(dto, null, null))
-        .collect(Collectors.toList());
+    dtos = service.filterAvailableOnPortal(bos.items, dtos, config.getDateFrom(), config.getDateTo());
 
     return new PagedCollection<>(dtos, bos.config);
   }
@@ -90,7 +88,7 @@ public class SightEventServiceMarketAPI {
     dto.partnerAffiliateCode = null;
     dto.language = language.getLanuage();
     service.fetchTicketPoolDefinitions(List.of(bo), List.of(dto), false, true);
-    if (service.isAvailable(dto, null, null)) {
+    if (!service.filterAvailableOnPortal(List.of(bo), List.of(dto), null, null).isEmpty()) {
       dto.similar = getSimilar(bo, language);
     }
     // hiding

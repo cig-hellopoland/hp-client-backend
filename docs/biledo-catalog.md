@@ -99,3 +99,8 @@ Logika korzysta z kodu dostawcy i środowiska przekazanych do ogólnego serwisu 
 Do wdrożenia tej zmiany potrzebny jest tylko backend HP 2.0.20.32 z brancha Biledo. Zawiera również wcześniejszą poprawkę uprawnień ofert 2.0.20.31. Ta zmiana nie wymaga migracji, modyfikacji WP ani nowej wersji Helpdesku; przygotowana wersja Helpdesku 1.6.12 z przewijaniem list pozostaje aktualna. Nie wdrażano nic na serwer.
 
 Weryfikacja lokalna: 19 testów bez błędów i pominięć, w tym dwa testy PostgreSQL. Scenariusz obiektów zawiera ponad 60 podobnych rekordów obcego partnera, wyszukiwanie ręczne po innej nazwie, poprawne zapisane powiązanie i zapisane powiązanie do obcego obiektu; zachowano regresję współbieżnego importu oraz ochrony właściciela przy zapisie. Nie potwierdzono jeszcze odpowiedzi wdrożonego API TST.
+
+
+## Widoczność publiczna i dane opisowe — 2.0.20.33
+
+Publiczny katalog, wyszukiwarka i oferta obiektu używają reguł właściwego dostawcy, zamiast wymagać puli HT od Biledo. Import nowego obiektu/oferty zachowuje dostępny opis, bez nadpisywania treści istniejących rekordów HP. [Szczegóły, rzeczywista zawartość sandboxa i kolejność wdrożenia](2026-11-30-biledo-widocznosc-i-dane-katalogu.md).

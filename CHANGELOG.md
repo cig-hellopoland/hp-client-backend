@@ -32,6 +32,11 @@ w tym pliku. Zmiany przygotowywane do następnego wydania zapisujemy w sekcji
 
 - Raport ostatniej sprzedaży Helpdesku zwraca nazwę biletu i liczbę biletów z pozycji zamówienia.
 
+## 2.0.20.33 — 2026-11-30
+
+- Publiczny katalog ofert, lista ofert obiektu i wyszukiwarka rozdzielają dostępność HT od dostawców zewnętrznych. Oferta zewnętrzna nie wymaga puli HT: korzysta z włączonych, przyszłych, aktualnie potwierdzonych wariantów właściwego dostawcy i ich ceny detalicznej. Zachowano dotychczasowe reguły HT i ręczną publikację.
+- Import nowych obiektów i ofert przenosi dostępny opis Biledo oraz zachowuje dotychczasowe mapowanie adresu obiektu. Nie nadpisuje treści podpinanych istniejących rekordów HP. Opisy dostawcy są traktowane jako tekst, zabezpieczane przed wykonaniem HTML i sprawdzane względem limitu HP.
+
 ## 2.0.20.32 — 2026-11-30
 
 - Zawężono podpowiedzi oraz ręczne wyszukiwanie obiektów przy imporcie katalogu dostawcy do obiektów wcześniej powiązanego partnera HP. Filtrowanie odbywa się przed limitem wyników; obiekty innych partnerów nie wypełniają listy.

@@ -64,7 +64,7 @@ public class SearchServiceMarketAPITest {
     SightEventDTO sightEvent = new SightEventDTO();
     sightEvent.ticketPoolDefinitions = List.of();
 
-    assertEquals(List.of(), service.filterAvailableOnPortal(List.of(sightEvent)));
+    assertEquals(List.of(), service.filterAvailableOnPortal(List.of(), List.of(sightEvent), null, null));
   }
 
   @Test
@@ -72,7 +72,7 @@ public class SearchServiceMarketAPITest {
     SightEventDTO sightEvent = new SightEventDTO();
     sightEvent.ticketPoolDefinitions = List.of(pool(TicketPoolTypeDTO.PROMOTIONAL, false));
 
-    assertEquals(List.of(), service.filterAvailableOnPortal(List.of(sightEvent)));
+    assertEquals(List.of(), service.filterAvailableOnPortal(List.of(), List.of(sightEvent), null, null));
   }
 
   @Test
@@ -80,7 +80,7 @@ public class SearchServiceMarketAPITest {
     SightEventDTO sightEvent = new SightEventDTO();
     sightEvent.ticketPoolDefinitions = List.of(pool(TicketPoolTypeDTO.STANDARD, true));
 
-    assertEquals(List.of(sightEvent), service.filterAvailableOnPortal(List.of(sightEvent)));
+    assertEquals(List.of(sightEvent), service.filterAvailableOnPortal(List.of(), List.of(sightEvent), null, null));
   }
 
   @Test

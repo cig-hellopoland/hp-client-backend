@@ -144,7 +144,7 @@ public class HelpdeskBiledoRestService {
       var source = found.get();
       return Response.ok(links.venue(adapter.providerCode(), catalog.environment(), partner.toString(),
           venue.toString(), request.hpId, source.getString("name", ""), source.getString("city", null),
-          source.getString("address", null), request.reviewToken)).build();
+          source.getString("address", null), source.getString("desc", null), request.reviewToken)).build();
     } catch (BiledoCatalogClient.CatalogUnavailable exception) {
       return error(exception.status(), exception.getMessage());
     }
@@ -203,7 +203,8 @@ public class HelpdeskBiledoRestService {
       links.assertTarget(adapter.providerCode(), catalog.environment(), request.partner.toString(),
           item.selection().venueRef(), request.sightId);
       var result = drafts.addVariant(request.sightId, request.offerId, request.offerName.strip(),
-          request.retailPriceMinor, item.selection(), item.name(), request.reviewToken);
+          request.retailPriceMinor, item.selection(), item.name(), request.reviewToken,
+          catalog.eventDescription(request.partner, request.event));
       return Response.status(result.createdVariant() ? 201 : 200).entity(result)
           .header("Cache-Control", "no-store").build();
     } catch (BiledoCatalogClient.CatalogUnavailable exception) {

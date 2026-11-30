@@ -35,11 +35,14 @@ public class SightEventServiceSecurityTest {
 
   @Test
   public void externalDraftCreationKeepsItsMethodOverrideForAdministratorsOnly() throws Exception {
-    Method method = SightEventService.class.getMethod("createExternalDraft", Sight.class, String.class, String.class);
-    assertTrue(permits(SightEventService.class, method, "admin"));
-    assertTrue(permits(SightEventService.class, method, "root"));
-    for (String role : new String[]{"salesman", "helpdesk_partner_manager", "helpdesk_content_manager", "helpdesk_support", "partner", "user", ""}) {
-      assertFalse(role + " must not inherit PermitAll for imports", permits(SightEventService.class, method, role));
+    for (Method method : new Method[]{
+        SightEventService.class.getMethod("createExternalDraft", Sight.class, String.class, String.class),
+        SightEventService.class.getMethod("createExternalDraft", Sight.class, String.class, String.class, String.class)}) {
+      assertTrue(permits(SightEventService.class, method, "admin"));
+      assertTrue(permits(SightEventService.class, method, "root"));
+      for (String role : new String[]{"salesman", "helpdesk_partner_manager", "helpdesk_content_manager", "helpdesk_support", "partner", "user", ""}) {
+        assertFalse(role + " must not inherit PermitAll for imports", permits(SightEventService.class, method, role));
+      }
     }
   }
 

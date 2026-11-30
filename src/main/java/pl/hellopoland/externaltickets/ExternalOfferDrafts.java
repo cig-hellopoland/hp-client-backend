@@ -37,6 +37,11 @@ public class ExternalOfferDrafts {
 
   public Result addVariant(long sightId, Long selectedOfferId, String offerName, int priceMinor,
       ExternalTicketSelection selection, String variantName, String reviewToken) {
+    return addVariant(sightId, selectedOfferId, offerName, priceMinor, selection, variantName, reviewToken, null);
+  }
+
+  public Result addVariant(long sightId, Long selectedOfferId, String offerName, int priceMinor,
+      ExternalTicketSelection selection, String variantName, String reviewToken, String description) {
     ExternalCatalogConflicts.lockImports(em);
     // Serialize imports for the same parent, including the first import with no offer yet.
     Sight sight = em.find(Sight.class, sightId, LockModeType.PESSIMISTIC_WRITE);
@@ -92,7 +97,7 @@ public class ExternalOfferDrafts {
 
     boolean createdOffer = offerIds.isEmpty() && selectedOfferId == null;
     if (createdOffer) conflicts.requireReviewed(conflicts.offers(sightId, offerName, selection, null), reviewToken);
-    SightEvent offer = createdOffer ? offers.createExternalDraft(sight, offerName, selection.providerCode)
+    SightEvent offer = createdOffer ? offers.createExternalDraft(sight, offerName, selection.providerCode, description)
         : em.find(SightEvent.class, selectedOfferId != null ? selectedOfferId : offerIds.getFirst(),
             LockModeType.PESSIMISTIC_WRITE);
     if (offer == null || !offer.isActive() || offer.isBlocked()

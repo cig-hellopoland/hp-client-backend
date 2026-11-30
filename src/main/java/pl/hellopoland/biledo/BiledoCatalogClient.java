@@ -37,7 +37,7 @@ public class BiledoCatalogClient {
   }
 
   public JsonObject venues(UUID partner, int page) {
-    return page("/venue?partner=" + partner, page, "uuid", "name", "city", "address");
+    return page("/venue?partner=" + partner, page, "uuid", "name", "city", "address", "desc");
   }
 
   public String environment() {
@@ -58,8 +58,17 @@ public class BiledoCatalogClient {
   }
 
   public JsonObject events(UUID partner, int page) {
-    return page("/event?partner=" + partner, page, "uuid", "name", "available",
+    return page("/event?partner=" + partner, page, "uuid", "name", "available", "desc",
         "required_regulations_uuids");
+  }
+
+  public String eventDescription(UUID partner, UUID event) {
+    var value = read("/event/" + event);
+    if (!(value instanceof JsonObject source) || !event.toString().equals(source.getString("uuid", ""))
+        || !partner.toString().equals(source.getString("partner_uuid", ""))) {
+      throw new CatalogUnavailable(409, "Wydarzenie nie należy do wybranego partnera Biledo.");
+    }
+    return source.getString("desc", null);
   }
 
   public JsonObject terms(UUID partner, UUID event, int page) {

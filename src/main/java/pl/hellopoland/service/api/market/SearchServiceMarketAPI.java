@@ -68,7 +68,7 @@ public class SearchServiceMarketAPI {
         .map(DtoMapper::getDTO)
         .collect(toList());
     seService.fetchTicketPoolDefinitions(ses, sightEventDtos, false, true);
-    sightEventDtos = filterAvailableOnPortal(sightEventDtos);
+    sightEventDtos = filterAvailableOnPortal(ses, sightEventDtos, seConfig.getDateFrom(), seConfig.getDateTo());
     Map<Long, SightEventDTO> sightEventDtosById = sightEventDtos.stream()
         .collect(toMap(dto -> dto.id, dto -> dto));
     ses = ses.stream()
@@ -150,13 +150,9 @@ public class SearchServiceMarketAPI {
         .min(Comparator.comparing(sightEvent -> sightEvent.minPrice));
   }
 
-  List<SightEventDTO> filterAvailableOnPortal(List<SightEventDTO> sightEvents) {
-    if (sightEvents == null) {
-      return Collections.emptyList();
-    }
-    return sightEvents.stream()
-        .filter(sightEvent -> seService.isAvailable(sightEvent, null, null))
-        .collect(toList());
+  List<SightEventDTO> filterAvailableOnPortal(Collection<SightEvent> offers,
+      List<SightEventDTO> sightEvents, Date from, Date to) {
+    return seService.filterAvailableOnPortal(offers, sightEvents, from, to);
   }
 
   private List<Tag> getTags(List<SightEvent> ses) {

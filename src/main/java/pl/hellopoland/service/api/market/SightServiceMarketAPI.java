@@ -116,8 +116,8 @@ public class SightServiceMarketAPI {
 
         sightEventService.fetchTicketPoolDefinitions(bo.getSightEvents(), dto.sightEvents, false, true);
 
-        dto.sightEvents = dto.sightEvents.stream()
-                .filter(se -> sightEventService.isAvailable(se, null, null))
+        dto.sightEvents = sightEventService.filterAvailableOnPortal(
+                bo.getSightEvents(), dto.sightEvents, null, null).stream()
                 .map(se -> {
                     se.ticketPoolDefinitions = null;
                     se.partnerAffiliateCode = null;

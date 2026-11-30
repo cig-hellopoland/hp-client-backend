@@ -53,6 +53,11 @@ public class ExternalCatalogLinks {
 
   public Link venue(String provider, String env, String partnerRef, String venueRef,
       Long hpId, String name, String city, String street, String reviewToken) {
+    return venue(provider, env, partnerRef, venueRef, hpId, name, city, street, null, reviewToken);
+  }
+
+  public Link venue(String provider, String env, String partnerRef, String venueRef,
+      Long hpId, String name, String city, String street, String description, String reviewToken) {
     ExternalCatalogConflicts.lockImports(em);
     Long partnerId = linkedPartner(provider, env, partnerRef);
     if (partnerId == null) throw new ConflictingException("Najpierw powiąż partnera HP.");
@@ -79,6 +84,7 @@ public class ExternalCatalogLinks {
       dto.location = new LocationDTO();
       dto.location.city = city;
       dto.location.street = street;
+      dto.description = ExternalCatalogContent.description(description);
       sight = sights.create(dto, partner);
     } else {
       sight = em.find(Sight.class, hpId);
