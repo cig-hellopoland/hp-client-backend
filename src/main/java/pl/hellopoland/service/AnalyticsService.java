@@ -46,6 +46,7 @@ public class AnalyticsService extends ServiceSuperclass {
 
   @Inject
   FileDescriptorService fileDescriptorService;
+  @Inject SalesProviderData salesProviders;
 
   public File getOrdersCsvFile(Date fromDate, Date toDate) {
     return getOrdersCsvFile(fromDate, toDate, false);
@@ -220,7 +221,24 @@ public class AnalyticsService extends ServiceSuperclass {
     }
 
     public List<HelpdeskSalesRowORO> getSales(Date fromDate, Date toDate, Long partnerId) {
+        return getSales(fromDate, toDate, partnerId, null, null, false);
+    }
+
+    public List<SalesProviderData.Provider> getSalesProviders() { return salesProviders.providers(); }
+
+    public List<HelpdeskSalesRowORO> getSales(Date fromDate, Date toDate, Long partnerId,
+        String providerCode, String environment, boolean issuedOnly) {
+        var providers = salesProviders.providers().stream().collect(Collectors.toMap(
+            SalesProviderData.Provider::code, SalesProviderData.Provider::displayName));
+        if (providerCode != null && !providerCode.isBlank() && !providers.containsKey(providerCode)) {
+            throw new pl.hellopoland.exception.badrequest.BadRequestException("Nieznany dostawca biletów.");
+        }
+        if (environment != null && !environment.isBlank()
+            && !environment.matches("[A-Za-z0-9_-]{1,32}")) {
+            throw new pl.hellopoland.exception.badrequest.BadRequestException("Nieznane środowisko dostawcy.");
+        }
         var orders = getOrdersInCurrentUserHelpdeskScope(fromDate, toDate, partnerId);
+        var metadata = salesProviders.details(orders.stream().map(OrderEntry::getId).filter(Objects::nonNull).toList());
         Map<Long, Integer> orderValues = new HashMap<>();
 
         return orders.stream()
@@ -238,7 +256,7 @@ public class AnalyticsService extends ServiceSuperclass {
                         customerName = (firstName + " " + lastName).trim();
                     }
 
-                    return new HelpdeskSalesRowORO(
+                    var row = new HelpdeskSalesRowORO(
                             order.getId(),
                             order.getDate(),
                             dateEntry.getDate(),
@@ -254,7 +272,31 @@ public class AnalyticsService extends ServiceSuperclass {
                             orderValues.computeIfAbsent(order.getId(), id -> order.getEntries()
                                     .stream().mapToInt(OrderSightEntry::getSum).sum())
                     );
+                    row.orderEntryId = oe.getId();
+                    row.entryValue = oe.getSum();
+                    var source = oe.getId() == null ? null : metadata.get(oe.getId());
+                    // Unmarked orders without an external checkout use the original legacy HT route.
+                    row.ticketProviderCode = order.getTicketProviderCode() != null ? order.getTicketProviderCode()
+                        : source != null ? source.code() : TicketProvider.HELLOTICKET;
+                    row.ticketProviderName = providers.getOrDefault(row.ticketProviderCode, row.ticketProviderCode);
+                    if (source != null && row.ticketProviderCode.equals(source.code())) {
+                        row.providerEnvironment = source.environment();
+                        row.providerOrderRef = source.orderRef();
+                        row.providerState = source.state();
+                        row.providerOrderValue = source.cost() == null ? null : source.cost().toPlainString();
+                        row.issuedTicketQuantity = source.issued();
+                        row.providerCancelledTicketQuantity = source.cancelled();
+                        row.refundedTicketQuantity = source.refunded();
+                        row.refundedValue = source.refundedMinor();
+                    } else if (source != null) row.providerState = "PROVIDER_MISMATCH";
+                    else if (!TicketProvider.HELLOTICKET.equals(row.ticketProviderCode)) row.providerState = "MISSING_CHECKOUT";
+                    return row;
                 })
+                .filter(row -> providerCode == null || providerCode.isBlank() || providerCode.equals(row.ticketProviderCode))
+                .filter(row -> environment == null || environment.isBlank()
+                    || ("unknown".equals(environment) ? row.providerEnvironment == null : environment.equals(row.providerEnvironment)))
+                .filter(row -> !issuedOnly || (TicketProvider.HELLOTICKET.equals(row.ticketProviderCode)
+                    ? "CONFIRMED".equals(row.status) : row.issuedTicketQuantity != null && row.issuedTicketQuantity > 0))
                 .collect(Collectors.toList());
     }
 

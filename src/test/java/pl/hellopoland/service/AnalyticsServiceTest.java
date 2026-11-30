@@ -103,6 +103,12 @@ public class AnalyticsServiceTest {
         return List.of(entries);
       }
     };
+    reportService.salesProviders = new SalesProviderData() {
+      @Override public List<Provider> providers() { return List.of(); }
+      @Override public java.util.Map<Long, Details> details(java.util.Collection<Long> ids) {
+        return java.util.Map.of();
+      }
+    };
 
     return reportService.getSales(new Date(), new Date(), null);
   }

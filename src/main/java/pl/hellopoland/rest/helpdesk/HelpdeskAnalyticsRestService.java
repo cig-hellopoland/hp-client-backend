@@ -7,6 +7,7 @@ import jakarta.annotation.security.RolesAllowed;
 import jakarta.enterprise.context.RequestScoped;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.GET;
+import jakarta.ws.rs.DefaultValue;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
@@ -43,7 +44,19 @@ public class HelpdeskAnalyticsRestService {
         "helpdesk_content_manager", "helpdesk_support"})
     public Response getSales(@QueryParam("fromDate") @DateFormat Date fromDate,
                              @QueryParam("toDate") @DateFormat Date toDate,
-                             @QueryParam("partnerId") Long partnerId) {
-        return Response.ok(analyticsService.getSales(fromDate, toDate, partnerId)).build();
+                             @QueryParam("partnerId") Long partnerId,
+                             @QueryParam("providerCode") String providerCode,
+                             @QueryParam("environment") String environment,
+                             @DefaultValue("false") @QueryParam("issuedOnly") boolean issuedOnly) {
+        return Response.ok(analyticsService.getSales(fromDate, toDate, partnerId, providerCode, environment, issuedOnly))
+            .header("Cache-Control", "no-store").build();
+    }
+
+    @GET
+    @Path("/ticket-providers")
+    @RolesAllowed({"root", "admin", "salesman", "helpdesk_partner_manager",
+        "helpdesk_content_manager", "helpdesk_support"})
+    public Response ticketProviders() {
+        return Response.ok(analyticsService.getSalesProviders()).header("Cache-Control", "no-store").build();
     }
 }
