@@ -36,6 +36,7 @@ public class CatalogProviderInfoServiceTest {
             create table external_partner_link(partner_id bigint,provider_code text,environment text);
             create table external_venue_link(sight_id bigint,provider_code text,environment text);
             create table external_ticket_option(offer_id bigint,provider_code text,environment text);
+            create table external_offer_link(offer_id bigint,provider_code text,environment text);
             insert into partner values(1,100),(2,null);
             insert into sight values(10,1),(11,2);
             insert into sightevent values(20,10,'HELLOTICKET'),(21,10,'FUTURE'),(22,11,null);
@@ -43,8 +44,10 @@ public class CatalogProviderInfoServiceTest {
             insert into external_partner_link values(1,'BILEDO','sandbox');
             insert into external_venue_link values(10,'BILEDO','sandbox');
             insert into external_ticket_option values(21,'FUTURE','sandbox'),(21,'FUTURE','sandbox'),(21,'FUTURE','production');
+            insert into sightevent values(19,10,'FUTURE');
+            insert into external_offer_link values(19,'FUTURE','sandbox-no-variants');
             """);
-        for (var fixture : Map.of("partners", Set.of(1L, 2L), "sights", Set.of(10L, 11L), "offers", Set.of(20L, 21L, 22L)).entrySet()) {
+        for (var fixture : Map.of("partners", Set.of(1L, 2L), "sights", Set.of(10L, 11L), "offers", Set.of(19L, 20L, 21L, 22L)).entrySet()) {
           var db = new Database(fixture.getValue());
           db.nativeRead = query -> {
             @SuppressWarnings("unchecked")
@@ -63,6 +66,7 @@ public class CatalogProviderInfoServiceTest {
           var providers = records.stream().flatMap(record -> record.providers().stream()).toList();
           assertTrue(providers.contains(new CatalogProviderInfoService.Provider("FUTURE", "Nowy system", "sandbox")));
           assertTrue(providers.contains(new CatalogProviderInfoService.Provider("FUTURE", "Nowy system", "production")));
+          assertTrue(providers.contains(new CatalogProviderInfoService.Provider("FUTURE", "Nowy system", "sandbox-no-variants")));
           assertTrue(providers.contains(new CatalogProviderInfoService.Provider("HELLOTICKET", "HelloTicket", null)));
           if (!fixture.getKey().equals("offers")) assertTrue(providers.contains(new CatalogProviderInfoService.Provider("BILEDO", "Biledo", "sandbox")));
         }

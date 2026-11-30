@@ -1,5 +1,7 @@
 # Odczyt katalogu Biledo
 
+Aktualizacja 2.0.20.35 / Helpdesk 1.6.15: [import całego partnera i późniejsze uzupełnianie obiektów, ofert oraz wariantów](2026-11-30-biledo-import-zbiorczy.md). Wymaga nowej migracji trwałych powiązań ofert.
+
 Aktualizacja 2.0.20.34: [pule HT a warianty dostawców zewnętrznych i uprawnienia zadania dostępności](2026-11-30-pule-ht-a-warianty-zewnetrzne.md).
 
 Backend HP udostępnia Helpdeskowi katalog partnerów, miejsc, wydarzeń, terminów i ich cenników. Odczyty wymagają roli `admin` albo `root`. Dane katalogowe są pobierane na żądanie. Operator może tworzyć i przypinać rekordy HP oraz zapisywać warianty, ceny i publikację przez zakładkę integracji. Szczegóły procesu zakupowego i migracji opisuje `external-ticket-sales.md`.

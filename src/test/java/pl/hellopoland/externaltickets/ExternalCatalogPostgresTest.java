@@ -33,6 +33,7 @@ public class ExternalCatalogPostgresTest {
             create table external_partner_link(provider_code text,environment text,partner_ref text,partner_id bigint,primary key(provider_code,environment,partner_ref));
             create table external_venue_link(provider_code text,environment text,partner_ref text,venue_ref text,sight_id bigint,primary key(provider_code,environment,partner_ref,venue_ref));
             create table external_ticket_option(offer_id bigint,provider_code text,environment text,partner_ref text,event_ref text,venue_ref text);
+            create table external_offer_link(offer_id bigint unique,provider_code text,environment text,partner_ref text,event_ref text,venue_ref text,primary key(provider_code,environment,partner_ref,event_ref,venue_ref));
             insert into partner(id,name,email,taxnumber) values(100,'Muzeum Łodzi','muzeum@example.test','521-000-00-00'),(101,'Inny partner','inny@example.test',null);
             insert into external_partner_link values('BILEDO','sandbox','museum',100);
             insert into sight values(22,'Muzeum Łodzi','Łódź','Plac 1',100,true,false),(23,'Muzeum Łodzi','Łódź','Plac 1',101,true,false);

@@ -187,7 +187,7 @@ def database_tests():
         sql('hellopoland_tst', file=out/'20_verify.sql')
         assert sql('hellopoland_tst', "SELECT access_code FROM external_issued_ticket").strip() == '0000000000000001'
         assert sql('hellopoland_tst', "SELECT mail_attempt_id,mail_sent_at IS NOT NULL FROM external_ticket_refund").strip() == 'test-attempt-key|t'
-        print('PostgreSQL: wrong DB refused, atomic rollback, HT mapping, repeatable 7 migrations and refund/email preservation passed.')
+        print('PostgreSQL: wrong DB refused, atomic rollback, HT mapping, repeatable migrations and refund/email preservation passed.')
     finally:
         if started: tool('pg_ctl','-D',work/'data','-m','fast','-w','stop')
 

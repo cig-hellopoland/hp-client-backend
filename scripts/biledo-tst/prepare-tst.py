@@ -14,7 +14,7 @@ MIGRATIONS = (
     "add_ticket_provider_dictionary.sql", "add_external_ticket_sales.sql",
     "add_external_catalog_links.sql", "add_external_ticket_delivery.sql",
     "add_external_checkout_review.sql", "add_biledo_extended_sales.sql",
-    "add_external_refund_delivery.sql",
+    "add_external_refund_delivery.sql", "add_external_offer_catalog_links.sql",
 )
 WP_FILES = (
     "themes/hello/assets/js/hello-clean.js", "themes/hello/lib/scripts.php",
@@ -73,6 +73,7 @@ def schema_check():
         "external_ticket_checkout": "order_id request_key option_id order_entry_id provider_code environment partner_ref event_ref venue_ref term_ref place_ref variant_ref entry_at quantity retail_total_minor provider_total provider_order_ref reservation_expires_at paid_at paid_minor state updated_at next_check_at processing delivery_token delivery_attempted_at delivery_sent_at review_reason numbered capacity_limited place_group_ref purchase_data accepted_at".split(),
         "external_partner_link": "provider_code environment partner_ref partner_id".split(),
         "external_venue_link": "provider_code environment partner_ref venue_ref sight_id".split(),
+        "external_offer_link": "provider_code environment partner_ref event_ref venue_ref offer_id".split(),
         "external_issued_ticket": "provider_code environment ticket_ref order_id access_code provider_status seat_label".split(),
         "external_ticket_refund": "id order_id provider_code environment ticket_ref amount_minor note requested_by requested_at state payment_ref payment_attempted processing next_check_at mail_attempt_id mail_attempted_at mail_sent_at mail_attempted_by mail_review".split(),
     }
@@ -96,7 +97,7 @@ def schema_check():
     RAISE EXCEPTION 'Missing nullable external-provider references'; END IF;
   IF EXISTS (SELECT 1 FROM pg_constraint c JOIN pg_class t ON t.oid=c.conrelid JOIN pg_namespace n ON n.oid=t.relnamespace
     WHERE n.nspname='public' AND t.relname IN ('external_ticket_option','external_ticket_checkout','external_partner_link',
-      'external_venue_link','external_issued_ticket','external_ticket_refund') AND NOT c.convalidated) THEN
+      'external_venue_link','external_offer_link','external_issued_ticket','external_ticket_refund') AND NOT c.convalidated) THEN
     RAISE EXCEPTION 'An external-provider constraint is not validated'; END IF;
   SELECT string_agg(v.name, ', ') INTO missing FROM (VALUES
     ('external_ticket_option_offer_idx'),('external_ticket_checkout_work_idx'),

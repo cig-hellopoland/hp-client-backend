@@ -32,6 +32,11 @@ w tym pliku. Zmiany przygotowywane do następnego wydania zapisujemy w sekcji
 
 - Raport ostatniej sprzedaży Helpdesku zwraca nazwę biletu i liczbę biletów z pozycji zamówienia.
 
+## 2.0.20.35 — 2026-11-30
+
+- Dodano trwałe powiązanie wydarzenia dostawcy z ofertą HP, również bez terminów i wariantów; import pojedynczy i zbiorczy korzystają z tej samej tożsamości. Nowa migracja `add_external_offer_catalog_links.sql` przenosi obecne powiązania i odrzuca niejednoznaczne dane.
+- Dodano zapis/powiązanie oferty roboczej Biledo niezależnie od wariantu oraz identyfikatory źródłowe w odczycie wariantów, aby uzupełnianie zachowywało istniejące ceny i ustawienia. Oznaczenia dostawcy uwzględniają oferty bez wariantów.
+
 ## 2.0.20.34 — 2026-11-30
 
 - Blokada tworzenia pul HelloTicket dla ofert dostawców zewnętrznych przed wywołaniem HT; czytelny komunikat kieruje operatora do integracji. Brak powiązania HT także jest wykrywany lokalnie.

@@ -35,20 +35,23 @@ public class CatalogProviderInfoService {
       case "partners" -> """
           select partner_id id, provider_code, environment from external_partner_link where partner_id in (:ids)
           union select id, 'HELLOTICKET', cast(null as varchar) from partner where id in (:ids) and hptid > 0
-          union select s.partner_id, o.ticket_provider_code, t.environment from sightevent o
+          union select s.partner_id, o.ticket_provider_code, coalesce(t.environment,l.environment) from sightevent o
             join sight s on s.id=o.sight_id
             left join external_ticket_option t on t.offer_id=o.id and t.provider_code=o.ticket_provider_code
+            left join external_offer_link l on l.offer_id=o.id and l.provider_code=o.ticket_provider_code
             where s.partner_id in (:ids) and o.ticket_provider_code is not null
           """;
       case "sights" -> """
           select sight_id id, provider_code, environment from external_venue_link where sight_id in (:ids)
-          union select o.sight_id, o.ticket_provider_code, t.environment from sightevent o
+          union select o.sight_id, o.ticket_provider_code, coalesce(t.environment,l.environment) from sightevent o
             left join external_ticket_option t on t.offer_id=o.id and t.provider_code=o.ticket_provider_code
+            left join external_offer_link l on l.offer_id=o.id and l.provider_code=o.ticket_provider_code
             where o.sight_id in (:ids) and o.ticket_provider_code is not null
           """;
       case "offers" -> """
-          select o.id, o.ticket_provider_code provider_code, t.environment from sightevent o
+          select o.id, o.ticket_provider_code provider_code, coalesce(t.environment,l.environment) environment from sightevent o
             left join external_ticket_option t on t.offer_id=o.id and t.provider_code=o.ticket_provider_code
+            left join external_offer_link l on l.offer_id=o.id and l.provider_code=o.ticket_provider_code
             where o.id in (:ids) and o.ticket_provider_code is not null
           """;
       default -> throw new BadRequestException("Nieznany rodzaj rekordu katalogu.");

@@ -124,6 +124,14 @@ public class ExternalCatalogLinks {
     }
   }
 
+  public void requireLinkedTarget(String provider, String env, String partnerRef, String venueRef, long sightId) {
+    if (linkedPartner(provider, env, partnerRef) == null || venueRef == null
+        || !Long.valueOf(sightId).equals(linkedVenue(provider, env, partnerRef, venueRef))) {
+      throw new ConflictingException("Najpierw powiąż partnera i obiekt z katalogiem dostawcy.");
+    }
+    assertTarget(provider, env, partnerRef, venueRef, sightId);
+  }
+
   private Long linkedVenue(String provider, String env, String partner, String venue) {
     var rows = em.createNativeQuery("""
         select sight_id from external_venue_link

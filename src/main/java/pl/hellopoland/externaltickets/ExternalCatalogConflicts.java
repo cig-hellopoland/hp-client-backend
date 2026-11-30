@@ -111,8 +111,10 @@ public class ExternalCatalogConflicts {
   @SuppressWarnings("unchecked")
   private List<Object[]> offerRows(long sightId, String name, ExternalTicketSelection selection, String search) {
     String same = "o.provider_code=:provider and o.environment=:env and o.partner_ref=:partner and o.event_ref=:event and coalesce(o.venue_ref,'')=:venue";
-    String linked = "exists(select 1 from external_ticket_option o where o.offer_id=e.id and " + same + ")";
-    String compatible = "not exists(select 1 from external_ticket_option o where o.offer_id=e.id and not (" + same + "))";
+    String linked = "(exists(select 1 from external_ticket_option o where o.offer_id=e.id and " + same + ")"
+        + " or exists(select 1 from external_offer_link o where o.offer_id=e.id and " + same + "))";
+    String compatible = "(not exists(select 1 from external_ticket_option o where o.offer_id=e.id and not (" + same + "))"
+        + " and not exists(select 1 from external_offer_link o where o.offer_id=e.id and not (" + same + ")))";
     return em.createNativeQuery("select e.id,e.name,e.ticket_provider_code,e.active,e.blocked,e.published," + compatible + "," + linked
         + " from sightevent e where e.sight_id=:sight and (" + match(norm("e.name"), "name") + " or "
         + search("query", norm("e.name")) + " or " + linked + ") order by " + linked + " desc,"

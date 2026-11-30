@@ -10,7 +10,6 @@ import pl.hellopoland.bo.Sight;
 import pl.hellopoland.bo.SightEvent;
 import pl.hellopoland.exception.conflict.ConflictingException;
 import pl.hellopoland.exception.notfound.ResourceNotFoundException;
-import pl.hellopoland.service.SightEventService;
 
 import java.util.List;
 import java.util.Objects;
@@ -21,9 +20,7 @@ import java.util.UUID;
 public class ExternalOfferDrafts {
   @PersistenceContext
   EntityManager em;
-  @Inject
-  SightEventService offers;
-  @Inject ExternalCatalogConflicts conflicts;
+  @Inject ExternalOfferCatalog catalog;
 
   public Result addVariant(long sightId, String offerName, int priceMinor,
       ExternalTicketSelection selection, String variantName) {
@@ -95,11 +92,10 @@ public class ExternalOfferDrafts {
       }
     }
 
-    boolean createdOffer = offerIds.isEmpty() && selectedOfferId == null;
-    if (createdOffer) conflicts.requireReviewed(conflicts.offers(sightId, offerName, selection, null), reviewToken);
-    SightEvent offer = createdOffer ? offers.createExternalDraft(sight, offerName, selection.providerCode, description)
-        : em.find(SightEvent.class, selectedOfferId != null ? selectedOfferId : offerIds.getFirst(),
-            LockModeType.PESSIMISTIC_WRITE);
+    var target = catalog.ensure(sightId, selectedOfferId != null ? selectedOfferId
+        : offerIds.isEmpty() ? null : offerIds.getFirst(), offerName, selection, description, reviewToken);
+    boolean createdOffer = target.createdOffer();
+    SightEvent offer = em.find(SightEvent.class, target.offerId(), LockModeType.PESSIMISTIC_WRITE);
     if (offer == null || !offer.isActive() || offer.isBlocked()
         || offer.getSight() == null || !sight.getId().equals(offer.getSight().getId())
         || !selection.providerCode.equals(offer.getTicketProviderCode())) {
@@ -148,11 +144,14 @@ public class ExternalOfferDrafts {
   private VariantView variantView(SightEvent offer, ExternalTicketOption option) {
     return new VariantView(option.id, option.ticketName, option.selection.entryAt.toString(),
         option.retailPriceMinor, option.enabled,
-        offer.isPublished(), option.syncStatus, option.syncedAt == null ? null : option.syncedAt.toString());
+        offer.isPublished(), option.syncStatus, option.syncedAt == null ? null : option.syncedAt.toString(),
+        option.selection.termRef, option.selection.variantRef, option.selection.placeRef,
+        option.selection.placeGroupRef, option.selection.numbered);
   }
 
   public record VariantView(UUID ticketRef, String name, String entryAt, int priceMinor, boolean enabled,
-                            boolean published, String syncStatus, String checkedAt) {}
+                            boolean published, String syncStatus, String checkedAt,
+                            String termRef, String variantRef, String placeRef, String placeGroupRef, boolean numbered) {}
 
   public List<VariantView> variants(long offerId, String provider) {
     var offer = em.find(SightEvent.class, offerId);

@@ -42,6 +42,7 @@ public class HelpdeskBiledoRestService {
   @Inject
   private ExternalCatalogLinks links;
   @Inject private ExternalCatalogConflicts conflicts;
+  @Inject private pl.hellopoland.externaltickets.ExternalOfferCatalog offerCatalog;
 
   @GET
   @Path("/partners/{partner}/matches")
@@ -204,12 +205,43 @@ public class HelpdeskBiledoRestService {
           item.selection().venueRef(), request.sightId);
       var result = drafts.addVariant(request.sightId, request.offerId, request.offerName.strip(),
           request.retailPriceMinor, item.selection(), item.name(), request.reviewToken,
-          catalog.eventDescription(request.partner, request.event));
+          request.offerId == null ? catalog.eventDescription(request.partner, request.event) : null);
       return Response.status(result.createdVariant() ? 201 : 200).entity(result)
           .header("Cache-Control", "no-store").build();
     } catch (BiledoCatalogClient.CatalogUnavailable exception) {
       return error(exception.status(), exception.getMessage());
     }
+  }
+
+  @POST
+  @Path("/offers/draft")
+  @Consumes(MediaType.APPLICATION_JSON)
+  @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
+  public Response createCatalogOffer(CatalogOfferRequest request) {
+    if (request == null || request.sightId <= 0 || request.partner == null || request.event == null
+        || request.venue == null || request.offerName == null || request.offerName.isBlank()
+        || request.offerName.strip().length() > 255) return error(400, "Podaj partnera, obiekt i nazwę oferty.");
+    try {
+      var venue = catalog.catalogRecord(request.venue, page -> catalog.venues(request.partner, page));
+      if (venue.isEmpty()) return error(409, "Miejsce nie należy do wybranego partnera Biledo.");
+      var description = catalog.eventDescription(request.partner, request.event);
+      links.requireLinkedTarget(adapter.providerCode(), catalog.environment(), request.partner.toString(),
+          request.venue.toString(), request.sightId);
+      var source = new ExternalTicketSelection(adapter.providerCode(), catalog.environment(),
+          request.partner.toString(), request.event.toString(), request.venue.toString(), null, null, null, null);
+      return Response.ok(offerCatalog.ensure(request.sightId, request.offerId, request.offerName,
+          source, description, request.reviewToken)).header("Cache-Control", "no-store").build();
+    } catch (BiledoCatalogClient.CatalogUnavailable exception) { return error(exception.status(), exception.getMessage()); }
+  }
+
+  public static class CatalogOfferRequest {
+    public long sightId;
+    public Long offerId;
+    public UUID partner;
+    public UUID event;
+    public UUID venue;
+    public String offerName;
+    public String reviewToken;
   }
 
   public static class DraftRequest {

@@ -44,7 +44,7 @@ public class ExternalOfferDraftsTest {
           }
           default -> throw new AssertionError(method);
         });
-    service.offers = new SightEventService() {
+    var offerService = new SightEventService() {
       @Override
       public SightEvent createExternalDraft(Sight sight, String name, String provider, String description) {
         assertSame(parent, sight);
@@ -53,9 +53,20 @@ public class ExternalOfferDraftsTest {
         return offer;
       }
     };
-    service.conflicts = new ExternalCatalogConflicts() {
+    var reviewService = new ExternalCatalogConflicts() {
       @Override public Review offers(long sightId, String name, ExternalTicketSelection selection, String search) {
         return new Review(java.util.List.of(), "reviewed", null, false);
+      }
+    };
+    service.catalog = new ExternalOfferCatalog() {
+      @Override public Result ensure(long sightId, Long selectedId, String name, ExternalTicketSelection selection,
+          String description, String reviewToken) {
+        boolean created = options.isEmpty() && selectedId == null;
+        if (created) {
+          reviewService.requireReviewed(reviewService.offers(sightId, name, selection, null), reviewToken);
+          offerService.createExternalDraft(parent, name, selection.providerCode, description);
+        }
+        return new Result(offer.getId(), created);
       }
     };
     var first = new ExternalTicketSelection("BILEDO", "sandbox", "p", "e", "v",
