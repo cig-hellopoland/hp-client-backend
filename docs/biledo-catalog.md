@@ -65,3 +65,24 @@ Test `ExternalCatalogPostgresTest` sprawdza rzeczywiste zapytania i równoczesne
 Przed wdrożeniem backendu należy wykonać migrację `src/main/resources/sql/add_ticket_provider_dictionary.sql` w bazie HP. Tworzy tabelę `ticket_provider` z kodami `HELLOTICKET` i `BILEDO` oraz klucz obcy `sightevent.ticket_provider_code`. Oznacza istniejące oferty, których `portal_id` wskazuje na portal HelloTicket. Oferty bez takiego powiązania zachowują brak kodu i wymagają sprawdzenia przed przełączeniem synchronizacji. Nowa oferta tworzona dotychczasową ścieżką otrzymuje `HELLOTICKET`.
 
 `GET /v1/helpdesk/integrations/ticket-providers` zwraca słownik administratorom. Kod jest stałym identyfikatorem, a nazwa służy do wyświetlania. Rejestracja kolejnego kodu nie uruchamia integracji. Do sprzedaży potrzebny jest adapter i konfiguracja dostawcy. Konto dostawcy i środowisko są danymi konfiguracji i powiązań, a nie częścią kodu słownikowego.
+
+
+## Oznaczenia systemów na zwykłych ekranach — backend 2.0.20.30
+
+`GET /helpdesk/catalog/providers/{kind}?ids=1,2` zwraca listę `{id, providers: [{code, name, environment}]}`. `kind` to wyłącznie `partners`, `sights` lub `offers`. Odczyt przyjmuje 1–200 dodatnich ID typu Long, usuwa powtórzenia i nie przyjmuje nazw dowolnych encji. Zwraca tylko istniejące rekordy w zakresie dostępu operatora. Role odczytu są takie jak dla list Helpdesku: root, admin, salesman, helpdesk_partner_manager, helpdesk_content_manager, helpdesk_support. Nie udostępniamy endpointu klientom publicznego marketu ani kontom partnerów.
+
+Przed odczytem metadanych nakładamy istniejące reguły `HelpdeskAccessService` odpowiednio dla partnerów, obiektów i ofert. Odczyt to jedno zapytanie identyfikatorów z zakresem dostępu i jedno zbiorcze zapytanie metadanych, niezależnie od liczby ID w partii. Nie modyfikuje powiązań, dostawcy ani konfiguracji synchronizacji, nie łączy się z API dostawców.
+
+Znaczenie danych:
+
+- Partner: zapisane `external_partner_link`, dodatni `partner.hptid` jako powiązanie HelloTicket oraz dostawcy ofert obiektów tego partnera.
+- Obiekt: zapisane `external_venue_link` oraz dostawcy ofert tego obiektu. Nie dziedziczy automatycznie wszystkich powiązań partnera.
+- Oferta: rzeczywisty `sightevent.ticket_provider_code`; środowiska pochodzą wyłącznie z wariantów o tym samym kodzie dostawcy. Nie zgadujemy dostawcy po nazwie, partnerze ani braku danych. Brak kodu oznacza brak przypisanego dostawcy.
+
+Nazwy są odczytywane z `ticket_provider.display_name`; kod pozostaje identyfikatorem, a przy brakującej nazwie jest etykietą zastępczą. Dowolny kolejny kod słownikowy i wiele środowisk są obsługiwane bez zmian w interfejsie. Powiązania nie oznaczają wyłącznego pochodzenia partnera/obiektu ani włączenia sprzedaży. Istniejące, również nieaktywne oferty mogą nadal dokumentować powiązanie z systemem.
+
+Wdrożenie: backend 2.0.20.30 → Helpdesk 1.6.11. Korzystamy z wcześniej przygotowanych tabel Biledo i słownika dostawców; ta zmiana nie dodaje migracji i nie wymaga WP ani zmiany wspólnego DTO. Zbiorczy endpoint jest osobny, aby nie zmieniać odpowiedzi marketu ani procesu zakupowego.
+
+Sprawdzenie lokalne obejmuje walidację partii, zakresy dostępu, role, brak danych, kilku dostawców/środowisk oraz rzeczywiste zapytania wszystkich trzech rodzajów na odizolowanym PostgreSQL 18. Opcjonalny test bazy wymaga `HP_CATALOG_TEST_JDBC` wskazującego wyłącznie `127.0.0.1`; tworzy i usuwa własny schemat testowy. Nie sprawdzano działającego wdrożenia TST ani PROD.
+
+Wynik lokalnej regresji: 66 testów backendu bez błędów i pominięć (Biledo, obsługa zewnętrzna, powiadomienia płatności i nowe metadane), w tym odczyt na PostgreSQL; po dopasowaniu wyjątków walidacji do istniejącej obsługi błędów HP ponownie przeszło wszystkich 8 testów nowych metadanych. Kompilacja na JDK 21 przeszła. Nie przygotowano WAR-a ani paczki Helpdesku — budowę i wdrożenie wykonuje operator.
