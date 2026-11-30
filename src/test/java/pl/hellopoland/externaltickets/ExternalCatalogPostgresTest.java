@@ -36,6 +36,8 @@ public class ExternalCatalogPostgresTest {
             insert into partner(id,name,email,taxnumber) values(100,'Muzeum Łodzi','muzeum@example.test','521-000-00-00'),(101,'Inny partner','inny@example.test',null);
             insert into external_partner_link values('BILEDO','sandbox','museum',100);
             insert into sight values(22,'Muzeum Łodzi','Łódź','Plac 1',100,true,false),(23,'Muzeum Łodzi','Łódź','Plac 1',101,true,false);
+            insert into sight values(24,'Sala kameralna','Gdańsk','Inna 2',100,true,false),(25,'Sala kameralna','Gdańsk','Inna 2',101,true,false);
+            insert into sight select value,'Muzeum Łodzi','Łódź','Plac 1',101,true,false from generate_series(1000,1060) value;
             insert into sightevent values(1,'Wystawa','HELLOTICKET',true,false,true,22),(2,'Wystawa','BILEDO',true,false,false,22),(3,'Wystawa','BILEDO',true,false,false,22);
             insert into external_ticket_option values(3,'BILEDO','production','museum','other','venue');
             """);
@@ -44,8 +46,17 @@ public class ExternalCatalogPostgresTest {
         assertEquals(100, conflicts.partners("BILEDO", "sandbox", "new", "Muzeum Lodzi", null, null).candidates().getFirst().id());
         assertEquals(100, conflicts.partners("BILEDO", "sandbox", "new", "Nieznana nazwa", null, "5210000000").candidates().getFirst().id());
         var venues = conflicts.venues("BILEDO", "sandbox", "museum", "venue", "Muzeum Lodzi", "Lodz", "Plac 1", null);
-        assertFalse(venues.candidates().getFirst().selectable());
-        assertTrue(venues.candidates().get(1).selectable());
+        assertEquals(List.of(22L), venues.candidates().stream().map(ExternalCatalogConflicts.Candidate::id).toList());
+        assertTrue(venues.candidates().getFirst().selectable());
+        assertFalse("Other partners cannot fill the 50-result page", venues.more());
+        var venueSearch = conflicts.venues("BILEDO", "sandbox", "museum", "venue", "Muzeum Lodzi", "Lodz", "Plac 1", "kameralna");
+        assertEquals(Set.of(22L, 24L), new HashSet<>(venueSearch.candidates().stream().map(ExternalCatalogConflicts.Candidate::id).toList()));
+        first.createStatement().execute("insert into external_venue_link values('BILEDO','sandbox','museum','wrong-owner',23)");
+        first.commit();
+        try {
+          conflicts.venues("BILEDO", "sandbox", "museum", "wrong-owner", "Muzeum Lodzi", "Lodz", "Plac 1", null);
+          fail("A previously mapped venue of another owner must block import");
+        } catch (ConflictingException expected) { first.rollback(); }
         var selection = new ExternalTicketSelection("BILEDO", "sandbox", "museum", "event", "venue", null, null, null, null);
         var offers = conflicts.offers(22, "Wystawa", selection, null);
         assertFalse(offers.candidates().stream().filter(row -> row.id() == 1).findFirst().orElseThrow().selectable());

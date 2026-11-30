@@ -32,6 +32,11 @@ w tym pliku. Zmiany przygotowywane do następnego wydania zapisujemy w sekcji
 
 - Raport ostatniej sprzedaży Helpdesku zwraca nazwę biletu i liczbę biletów z pozycji zamówienia.
 
+## 2.0.20.32 — 2026-11-30
+
+- Zawężono podpowiedzi oraz ręczne wyszukiwanie obiektów przy imporcie katalogu dostawcy do obiektów wcześniej powiązanego partnera HP. Filtrowanie odbywa się przed limitem wyników; obiekty innych partnerów nie wypełniają listy.
+- Niezgodne, wcześniej zapisane powiązanie obiektu blokuje import z wyjaśnieniem, zamiast pozorować pustą listę i możliwość utworzenia nowego rekordu. Nadal sprawdzamy właściciela przy zapisie. Bez migracji i zmiany API.
+
 ## 2.0.20.31 — 2026-11-30
 
 - Przywrócono jawne domyślne uprawnienia wywołań wewnętrznego `SightEventService` przez `@PermitAll` na klasie. Dodane dla importu Biledo `@RolesAllowed` na jednej metodzie powodowało w WildFly 34 domyślną blokadę pozostałych metod, w tym listy ofert. Import nadal wymaga root/admin, a endpointy Helpdesku i partnera zachowują własne ograniczenia ról i zakresu. Wymaga tylko ponownego wdrożenia backendu.

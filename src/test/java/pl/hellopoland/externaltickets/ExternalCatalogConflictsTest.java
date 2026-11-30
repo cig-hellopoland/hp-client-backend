@@ -34,15 +34,43 @@ public class ExternalCatalogConflictsTest {
   }
 
   @Test
-  public void venueCandidatesShowOtherOwnersButDoNotPermitTheirSelection() {
+  public void venueSuggestionsAndManualSearchAreScopedToTheLinkedHpPartner() {
     var db = new Database();
     db.partner = 10L;
     db.rows = List.<Object[]>of(
         new Object[]{1L, "Muzeum", "Łódź", "Plac 1", 11L, "Inny partner", true, false},
-        new Object[]{2L, "Muzeum", "Łódź", "Plac 1", 10L, "Właściwy partner", true, false});
+        new Object[]{2L, "Muzeum", "Łódź", "Plac 1", 10L, "Właściwy partner", true, false},
+        new Object[]{3L, "Muzeum", "Łódź", "Plac 1", 10L, "Właściwy partner", true, true});
     var review = db.service.venues("BILEDO", "sandbox", "p", "v", "Muzeum", "Łódź", "Plac 1", null);
-    assertFalse(review.candidates().getFirst().selectable());
-    assertTrue(review.candidates().get(1).selectable());
+    assertEquals(List.of(2L, 3L), review.candidates().stream().map(ExternalCatalogConflicts.Candidate::id).toList());
+    assertTrue(review.candidates().getFirst().selectable());
+    assertFalse(review.candidates().get(1).selectable());
+    db.service.venues("BILEDO", "sandbox", "p", "v", "Muzeum", "Łódź", "Plac 1", "inny partner");
+    assertEquals(3, db.venueParameters.size());
+    assertTrue(db.venueParameters.stream().allMatch(params -> Objects.equals(params.get("owner"), 10L)));
+  }
+
+  @Test
+  public void anInvalidSavedVenueLinkBlocksImportInsteadOfAllowingCreationFromAnEmptyList() {
+    var db = new Database();
+    db.partner = 10L;
+    db.venue = 1L;
+    db.rows = List.<Object[]>of(new Object[]{1L, "Muzeum", "Łódź", "Plac 1", 11L, "Inny partner", true, false});
+    try {
+      db.service.venues("BILEDO", "sandbox", "p", "v", "Muzeum", "Łódź", "Plac 1", null);
+      fail("An existing foreign-owner link must not look like no matches");
+    } catch (ConflictingException expected) { assertTrue(expected.getMessage().contains("powiązanie")); }
+  }
+
+  @Test
+  public void aSavedVenueLinkOfTheCorrectPartnerIsStillReturned() {
+    var db = new Database();
+    db.partner = 10L;
+    db.venue = 2L;
+    db.rows = List.<Object[]>of(new Object[]{2L, "Muzeum", "Łódź", "Plac 1", 10L, "Właściwy partner", true, false});
+    var review = db.service.venues("BILEDO", "sandbox", "p", "v", "Inna nazwa", null, null, null);
+    assertEquals(Long.valueOf(2L), review.linkedId());
+    assertTrue(review.candidates().getFirst().selectable());
   }
 
   @Test
@@ -63,15 +91,24 @@ public class ExternalCatalogConflictsTest {
   private static class Database {
     List<Object[]> rows = List.of();
     Long partner;
+    Long venue;
+    List<Map<String, Object>> venueParameters = new ArrayList<>();
     final ExternalCatalogConflicts service = new ExternalCatalogConflicts();
     Database() {
       service.em = (EntityManager) Proxy.newProxyInstance(EntityManager.class.getClassLoader(), new Class<?>[]{EntityManager.class},
           (proxy, method, args) -> {
             String sql = (String) args[0];
+            Map<String, Object> parameters = new HashMap<>();
             return Proxy.newProxyInstance(Query.class.getClassLoader(), new Class<?>[]{Query.class}, (query, operation, values) -> {
+              if (operation.getName().equals("setParameter")) parameters.put(values[0].toString(), values[1]);
               if (!operation.getName().equals("getResultList")) return query;
               if (sql.startsWith("select partner_id")) return partner == null ? List.of() : List.of(partner);
-              if (sql.contains("select sight_id")) return List.of();
+              if (sql.contains("select sight_id")) return venue == null ? List.of() : List.of(venue);
+              if (sql.contains("from sight s")) {
+                assertTrue("Filter ownership before pagination", sql.contains("where s.partner_id=:owner and ("));
+                venueParameters.add(parameters);
+                return rows.stream().filter(row -> Objects.equals(row[4], parameters.get("owner"))).toList();
+              }
               return rows;
             });
           });

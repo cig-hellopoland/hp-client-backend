@@ -46,8 +46,11 @@ public class ExternalCatalogConflicts {
         """).setParameter("provider", provider).setParameter("env", env).setParameter("partner", partnerRef)
         .setParameter("venue", venueRef).getResultList();
     Long linked = rows.isEmpty() ? null : ((Number) rows.getFirst()).longValue();
-    var source = venueRows(name, city, street, "", linked);
-    var found = blank(search) ? source : venueRows(name, city, street, search, linked);
+    var source = venueRows(partnerId, name, city, street, "", linked);
+    if (linked != null && source.stream().noneMatch(row -> number(row[0]) == linked.longValue())) {
+      throw new ConflictingException("Zapisane powiązanie obiektu jest niezgodne z partnerem HP. Wyjaśnij powiązanie przed importem.");
+    }
+    var found = blank(search) ? source : venueRows(partnerId, name, city, street, search, linked);
     var candidates = found.stream().map(row -> {
       boolean own = row[4] != null && partnerId.equals(number(row[4]));
       boolean active = Boolean.TRUE.equals(row[6]) && !Boolean.TRUE.equals(row[7]);
@@ -93,11 +96,12 @@ public class ExternalCatalogConflicts {
   }
 
   @SuppressWarnings("unchecked")
-  private List<Object[]> venueRows(String name, String city, String street, String search, Long linked) {
+  private List<Object[]> venueRows(long partnerId, String name, String city, String street, String search, Long linked) {
     String n = norm("s.name"), c = norm("s.city"), st = norm("s.street");
-    return em.createNativeQuery("select s.id,s.name,s.city,s.street,s.partner_id,p.name,s.active,s.blocked from sight s left join partner p on p.id=s.partner_id where "
+    return em.createNativeQuery("select s.id,s.name,s.city,s.street,s.partner_id,p.name,s.active,s.blocked from sight s left join partner p on p.id=s.partner_id where s.partner_id=:owner and ("
         + match(n, "name") + " or (:city<>'' and :street<>'' and " + c + "=:city and " + st + "=:street) or "
-        + search("query", n, c, st) + " or s.id=:linked order by (s.id=:linked) desc," + search("query", n, c, st) + " desc,s.id desc")
+        + search("query", n, c, st) + " or s.id=:linked) order by (s.id=:linked) desc," + search("query", n, c, st) + " desc,s.id desc")
+        .setParameter("owner", partnerId)
         .setParameter("name", normalize(name)).setParameter("namePattern", pattern(name))
         .setParameter("city", normalize(city)).setParameter("street", normalize(street))
         .setParameter("query", normalize(search)).setParameter("queryPattern", pattern(search))

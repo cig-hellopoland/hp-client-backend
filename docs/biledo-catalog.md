@@ -43,7 +43,7 @@ Cennik zawiera `choices`: grupy miejsc numerowanych lub konkretne pule nienumero
 Przed utworzeniem nowego rekordu Helpdesk pokazuje możliwe duplikaty w HP. Podpowiedzi uwzględniają nazwy bez rozróżniania wielkości liter, polskich znaków, spacji i interpunkcji oraz dopasowanie fragmentu nazwy. To wskazówki do decyzji operatora, a nie automatyczne stwierdzenie tożsamości.
 
 - Partnerzy: nazwa i podany e-mail; dodatkowe wyszukiwanie po nazwie, e-mailu lub NIP zapisanym w HP. Katalog Biledo używany w tym przebiegu nie dostarcza NIP — operator może wpisać go jako kryterium wyszukania.
-- Obiekty: nazwa albo zgodne miasto i ulica, także wśród obiektów innych partnerów. Wynik pokazuje właściciela. Do podpięcia dopuszczony jest tylko aktywny, niezablokowany obiekt właściwego partnera.
+- Obiekty: nazwa albo zgodne miasto i ulica, wyłącznie wśród obiektów wcześniej powiązanego partnera HP (od backendu 2.0.20.32). Ręczne wyszukiwanie również nie wykracza poza tego partnera. Do podpięcia dopuszczony jest tylko aktywny, niezablokowany obiekt; wynik pokazuje właściciela.
 - Oferty: nazwa i istniejące powiązanie wydarzenia w wybranym obiekcie HP. Wynik pokazuje dostawcę i publikację. Oferta HT jest widoczna jako ostrzeżenie; nie można podpiąć do niej Biledo ani zmienić jej dostawcy. Inne wydarzenie, miejsce lub środowisko również wykluczają podpięcie.
 
 Odczyty wymagają roli `root` albo `admin`:
@@ -86,3 +86,16 @@ Wdrożenie: backend 2.0.20.30 → Helpdesk 1.6.11. Korzystamy z wcześniej przyg
 Sprawdzenie lokalne obejmuje walidację partii, zakresy dostępu, role, brak danych, kilku dostawców/środowisk oraz rzeczywiste zapytania wszystkich trzech rodzajów na odizolowanym PostgreSQL 18. Opcjonalny test bazy wymaga `HP_CATALOG_TEST_JDBC` wskazującego wyłącznie `127.0.0.1`; tworzy i usuwa własny schemat testowy. Nie sprawdzano działającego wdrożenia TST ani PROD.
 
 Wynik lokalnej regresji: 66 testów backendu bez błędów i pominięć (Biledo, obsługa zewnętrzna, powiadomienia płatności i nowe metadane), w tym odczyt na PostgreSQL; po dopasowaniu wyjątków walidacji do istniejącej obsługi błędów HP ponownie przeszło wszystkich 8 testów nowych metadanych. Kompilacja na JDK 21 przeszła. Nie przygotowano WAR-a ani paczki Helpdesku — budowę i wdrożenie wykonuje operator.
+
+
+## Obiekty tylko powiązanego partnera HP — backend 2.0.20.32
+
+Po powiązaniu partnera Biledo z partnerem HP ograniczamy SQL dopasowania obiektów do `s.partner_id` tego partnera. Warunek obejmuje wszystkie alternatywy dopasowania: nazwę, adres, wyszukiwanie ręczne oraz odczyt zapisanego powiązania. Nakładamy go przed sortowaniem i limitem 51 rekordów (50 wyników i flaga dalszych wyników). Podobne obiekty innych partnerów nie pojawiają się jako nieaktywne sugestie i nie wypychają właściwych obiektów poza pierwszą stronę. Nie zmienia się dopasowywanie partnerów ani ofert, które już było ograniczone do wybranego obiektu.
+
+Gdy zapisane powiązanie miejsca Biledo wskazuje obiekt innego partnera HP, odczyt kończy się konfliktem z opisem konieczności wyjaśnienia powiązania. Nie traktujemy tego przypadku jako braku dopasowań i nie wydajemy zatwierdzenia utworzenia nowego obiektu. Zablokowane lub nieaktywne obiekty właściwego partnera nadal są widoczne z wyłączonym wyborem. Kontrola właściciela przy zapisie powiązania pozostaje niezależnym zabezpieczeniem.
+
+Logika korzysta z kodu dostawcy i środowiska przekazanych do ogólnego serwisu katalogowego — nie ogranicza się do kodu Biledo. Odczyt nie tworzy rekordów, nie zmienia właściciela i nie publikuje ofert.
+
+Do wdrożenia tej zmiany potrzebny jest tylko backend HP 2.0.20.32 z brancha Biledo. Zawiera również wcześniejszą poprawkę uprawnień ofert 2.0.20.31. Ta zmiana nie wymaga migracji, modyfikacji WP ani nowej wersji Helpdesku; przygotowana wersja Helpdesku 1.6.12 z przewijaniem list pozostaje aktualna. Nie wdrażano nic na serwer.
+
+Weryfikacja lokalna: 19 testów bez błędów i pominięć, w tym dwa testy PostgreSQL. Scenariusz obiektów zawiera ponad 60 podobnych rekordów obcego partnera, wyszukiwanie ręczne po innej nazwie, poprawne zapisane powiązanie i zapisane powiązanie do obcego obiektu; zachowano regresję współbieżnego importu oraz ochrony właściciela przy zapisie. Nie potwierdzono jeszcze odpowiedzi wdrożonego API TST.
