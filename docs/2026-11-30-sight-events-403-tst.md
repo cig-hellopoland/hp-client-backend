@@ -1,5 +1,7 @@
 # Lista ofert Helpdesku — HTTP 403 na TST
 
+Uzupełnienie 2.0.20.34: log dostarczony później wykazał blokadę odziedziczonego `getPortal`. Samo ustawienie na klasie potomnej nie wystarczało dla takich metod, a pierwotny test metadanych niewłaściwie modelował dziedziczenie. [Opis poprawki i rozdzielenia pul HT od wariantów zewnętrznych](2026-11-30-pule-ht-a-warianty-zewnetrzne.md).
+
 ## Zgłoszenie i diagnoza
 
 Po wdrożeniu Biledo `GET /v1/helpdesk/sight-events` zwracał 403 mimo ponownego logowania, podczas gdy partnerzy i obiekty działały. Sam status nie identyfikuje odrzuconej metody; nie odczytywano logów serwera. W lokalnym kodzie znaleziono konkretną regresję odpowiadającą temu objawowi.

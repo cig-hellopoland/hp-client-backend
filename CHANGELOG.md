@@ -32,6 +32,11 @@ w tym pliku. Zmiany przygotowywane do następnego wydania zapisujemy w sekcji
 
 - Raport ostatniej sprzedaży Helpdesku zwraca nazwę biletu i liczbę biletów z pozycji zamówienia.
 
+## 2.0.20.34 — 2026-11-30
+
+- Blokada tworzenia pul HelloTicket dla ofert dostawców zewnętrznych przed wywołaniem HT; czytelny komunikat kieruje operatora do integracji. Brak powiązania HT także jest wykrywany lokalnie.
+- Jawne uprawnienia odziedziczonych metod `SightEventService`, w tym `getPortal` używanego przez zadanie dostępności HT. Nie zmieniono ograniczenia importu do root/admin ani uprawnień API.
+
 ## 2.0.20.33 — 2026-11-30
 
 - Publiczny katalog ofert, lista ofert obiektu i wyszukiwarka rozdzielają dostępność HT od dostawców zewnętrznych. Oferta zewnętrzna nie wymaga puli HT: korzysta z włączonych, przyszłych, aktualnie potwierdzonych wariantów właściwego dostawcy i ich ceny detalicznej. Zachowano dotychczasowe reguły HT i ręczną publikację.

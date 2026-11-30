@@ -57,16 +57,29 @@ public class TicketPoolDefinitionService extends ServiceSuperclass {
       throw new ResourceNotFoundException();
     }
     requirePartnerUserCanAccess(se);
+    if (se.getTicketProviderCode() != null
+        && !TicketProvider.HELLOTICKET.equals(se.getTicketProviderCode())) {
+      throw new ConflictingException(
+          "Ta oferta korzysta z dostawcy zewnętrznego. Terminy i bilety dodaj przez Integracje, "
+              + "wybierając ofertę dostawcy. Nie twórz dla niej puli HelloTicket.");
+    }
+    if (se.getHptId() == null || se.getHptId() <= 0) {
+      throw new ConflictingException("Oferta nie ma powiązania z HelloTicket. Nie można utworzyć puli HT.");
+    }
     validateDates(dto);
     dto.sightEventId = se.getHptId();
     Portal portal = getPortal("Hello Ticket Cloud");
-    HelloTicket hpt = new HelloTicket(portal.getUrl());
+    HelloTicket hpt = createHelloTicket(portal);
     TicketPoolDefinitionDTO resp = hpt.addTicketPoolDefinition(dto, partner.getHptToken());
     if (resp == null) {
           throw new ConflictingException("HelloTicket rejected TicketPoolDefinition (null response)");
     }
     resp.sightEventId = sightEventId;
     return resp;
+  }
+
+  HelloTicket createHelloTicket(Portal portal) {
+    return new HelloTicket(portal.getUrl());
   }
 
   private void validateDates(TicketPoolDefinitionDTO tpdDTO) {

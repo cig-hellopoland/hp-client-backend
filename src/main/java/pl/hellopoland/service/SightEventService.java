@@ -40,6 +40,38 @@ public class SightEventService extends ServiceSuperclass {
   @Inject
   ExternalOfferOptions externalOptions;
 
+  // EJB permissions for inherited business methods are resolved on their declaring class.
+  // Declare the legacy entry points here so class-level import security cannot deny timer/API calls.
+  @Override
+  @PermitAll
+  public Portal getPortal(String name) {
+    return super.getPortal(name);
+  }
+
+  @Override
+  @PermitAll
+  public User getLoggedUser() {
+    return super.getLoggedUser();
+  }
+
+  @Override
+  @PermitAll
+  public Partner getLoggedPartner() {
+    return super.getLoggedPartner();
+  }
+
+  @Override
+  @PermitAll
+  public String getHelpdeskHptToken() {
+    return super.getHelpdeskHptToken();
+  }
+
+  @Override
+  @PermitAll
+  public HptSubject getHelpdeskHptSubject() {
+    return super.getHelpdeskHptSubject();
+  }
+
   private static final int SIGHT_EVENT_DESCRIPTION_MAX_LENGTH = 2500;
   private static final int SIGHT_EVENT_DIRECTIONS_MAX_LENGTH = 1000;
   private static final Map<String, String> POLISH_VOIVODESHIPS = Map.ofEntries(

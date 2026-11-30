@@ -24,7 +24,11 @@ public class SightEventServiceSecurityTest {
     for (Method method : new Method[]{
         SightEventService.class.getMethod("getList", SightEventPagedCollectionConfig.class),
         SightEventService.class.getMethod("get", Long.class),
+        SightEventService.class.getMethod("getPortal", String.class),
         SightEventService.class.getMethod("getLoggedUser"),
+        SightEventService.class.getMethod("getLoggedPartner"),
+        SightEventService.class.getMethod("getHelpdeskHptToken"),
+        SightEventService.class.getMethod("getHelpdeskHptSubject"),
         SightEventService.class.getMethod("getAvailableHelloTicketCandidateIds")}) {
       for (String role : new String[]{"admin", "root", "salesman", "helpdesk_support", "partner", "user", ""}) {
         assertTrue(method.getName() + " must not acquire an implicit DenyAll for " + role,
@@ -32,6 +36,24 @@ public class SightEventServiceSecurityTest {
       }
     }
   }
+
+  @Test
+  public void inheritedEntryPointsHaveExplicitPermissionsOnTheBeanItself() throws Exception {
+    for (Method method : new Method[]{
+        SightEventService.class.getDeclaredMethod("getPortal", String.class),
+        SightEventService.class.getDeclaredMethod("getLoggedUser"),
+        SightEventService.class.getDeclaredMethod("getLoggedPartner"),
+        SightEventService.class.getDeclaredMethod("getHelpdeskHptToken"),
+        SightEventService.class.getDeclaredMethod("getHelpdeskHptSubject")}) {
+      assertTrue(method.getName(), method.isAnnotationPresent(PermitAll.class));
+    }
+    Method inherited = ClassPermissionOnly.class.getMethod("getPortal", String.class);
+    assertFalse("Subclass PermitAll does not cover a method declared by an unannotated superclass",
+        permits(ClassPermissionOnly.class, inherited, ""));
+  }
+
+  @PermitAll
+  private static class ClassPermissionOnly extends ServiceSuperclass {}
 
   @Test
   public void externalDraftCreationKeepsItsMethodOverrideForAdministratorsOnly() throws Exception {
@@ -64,7 +86,8 @@ public class SightEventServiceSecurityTest {
 
   private static boolean permits(Class<?> bean, Method method, String role) {
     AnnotatedElement metadata = method.isAnnotationPresent(PermitAll.class)
-        || method.isAnnotationPresent(DenyAll.class) || method.isAnnotationPresent(RolesAllowed.class) ? method : bean;
+        || method.isAnnotationPresent(DenyAll.class) || method.isAnnotationPresent(RolesAllowed.class)
+        ? method : method.getDeclaringClass();
     if (metadata.isAnnotationPresent(DenyAll.class)) return false;
     if (metadata.isAnnotationPresent(PermitAll.class)) return true;
     var roles = metadata.getAnnotation(RolesAllowed.class);
