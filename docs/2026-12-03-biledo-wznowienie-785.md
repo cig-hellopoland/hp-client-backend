@@ -61,3 +61,11 @@ Zwrot zamówienia 785 nie jest obecnie dostępny: brak zarejestrowanej wpłaty i
 Operator poprosił o pozostawienie zamówienia 785 bez dalszych zmian i samodzielnie wykonał kolejny zakup. W Helpdesku sprawdzono referencję HP `6660ea0c-9a7e-4cd8-8ffb-f6bc3ab1d115`: `REVIEW / PROVIDER_ERROR_OPEN_PAYMENT`, z zapisaną referencją Biledo `71f50764-0556-4499-bd26-b77c2b07568b`, oczekującą wpłatą i bez wydanych biletów. Nie ponawiano żadnej operacji tego zamówienia.
 
 Odczyt konfiguracji przekazany przez operatora zawierał `tpay.apiUrl=https\://openapi.sandbox.tpay.com`. Jest to prawidłowy zapis URL w Java Properties; samo wskazanie domeny nie wyjaśnia błędu. Diagnostykę rozszerzono na kolejne zamówienia oraz kody HTTP endpointu OAuth i tworzenia transakcji, nazwy klas wyjątków i wybrane ramki stosu kodu płatności. Treści komunikatów wyjątków i żądań/odpowiedzi pozostają pominięte. Metadane ogólne mogą pochodzić także z innych operacji w nazwanym kontenerze TST; nie należy przypisywać ich automatycznie do jednego zamówienia.
+
+## Korekta identyfikacji środowiska w skrypcie diagnostycznym
+
+Pierwsze wykonanie skryptu przez operatora zatrzymało się na wymaganiu `jakarta.persistence.jdbc.database=hellopoland_tst` w pliku runtime. To nadpisanie nie musi zawierać wszystkich ustawień bazy, dlatego brak klucza nie dowodzi innego środowiska.
+
+Rewizja `20261203-r2` sprawdza metadane Docker: dokładną nazwę `/hello_poland_tst` oraz pojedynczy mount tylko do odczytu z `/srv/hpl/tst/config/hpl-tst.config.properties` do oczekiwanego `local.runtime.properties`. Nie odczytuje całego środowiska kontenera ani nie łączy się z bazą. Klucz bazy może być pominięty; jawna inna wartość nadal zatrzymuje skrypt. Testy obejmują brak i obecność klucza bazy, inne środowisko, niewłaściwy lub zapisywalny mount oraz pomijanie danych prywatnych w wyjściu.
+
+Do uruchomienia wystarczy ponownie skopiować sam `upload_tmp/diagnose-biledo-payment-tst.py` z katalogu głównego workspace do serwerowego `~/tmp`. Backend i WordPress nie wymagają wdrożenia dla tej korekty narzędzia. Skrypt nie tworzy ani nie ponawia zamówienia lub płatności.
