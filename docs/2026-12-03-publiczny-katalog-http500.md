@@ -1,7 +1,7 @@
 # HTTP 500 w publicznym katalogu TST
 
 Backend 2.0.20.38, branch `codex/biledo-integration`.
-Poprawkę przygotowano lokalnie. Backend buduje i wdraża użytkownik; odbiór po wdrożeniu pozostaje osobnym krokiem.
+Poprawkę wdrożył użytkownik na TST. Publiczny odbiór opisany na końcu dokumentu potwierdził ustąpienie obu odtwarzanych błędów; nie obejmuje zakupu ani zwrotu.
 
 ## Zaobserwowane zachowanie
 
@@ -31,3 +31,15 @@ Po poprawce przeszły **44 różne testy** katalogu obiektów, personalizacji, w
 Do wdrożenia jest wyłącznie backend **2.0.20.38**. Bez zmian WP, Helpdesku, konfiguracji i nowych migracji SQL.
 
 Po wdrożeniu należy ponownie sprawdzić publiczną listę obiektów, filtr bez wyników i personalizację dla oferty 591, a następnie sekcję „Wybrane dla Ciebie” na WP. Dopiero rzeczywiste odpowiedzi po wdrożeniu potwierdzą ustąpienie błędu na TST. Widoczność konkretnej oferty Biledo wymaga osobnego sprawdzenia jej publikacji i aktywnych przyszłych wariantów.
+
+## Odbiór TST po wdrożeniu — 3 grudnia 2026
+
+Po potwierdzeniu wdrożenia przez użytkownika, około 12:01 Europe/Warsaw, ponowiono publiczne odczyty:
+
+- `GET /v1/market/sights` bez języka: **HTTP 200**, 276 obiektów;
+- ten sam odczyt z `Content-Language: pl-PL`: **HTTP 200**, 276 obiektów;
+- pusty filtr miasta bez języka: **HTTP 200**, poprawna pusta tablica `items`;
+- personalizacja dla `sameCategorySightEventIds=[591]`: **HTTP 200**, sześć propozycji, bez wykluczonej oferty 591;
+- przeglądarka na `https://t1.hello-poland.pl/`: personalizacja **HTTP 200**, sekcja „Wybrane dla Ciebie” zawiera sześć kart ofert zamiast pozostawać w stanie ładowania. Nie stwierdzono ponownie HTTP 500 w sprawdzanych ścieżkach.
+
+Publiczny odczyt obiektu 341 „Budynek wystaw czasowych” również zwrócił HTTP 200. Tablica `sightEvents` jest pusta — nie potwierdza to braku ofert w bazie, ale oznacza brak ofert zwróconych do zakupu na publicznej stronie tego obiektu. Publikacja i dostępne przyszłe warianty Biledo pozostają osobnym tematem do sprawdzenia. W odbiorze nie tworzono zamówień, płatności ani zwrotów.
