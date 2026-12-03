@@ -31,4 +31,4 @@ Testy JDBC używały pustego lokalnego PostgreSQL 18 na `127.0.0.1:57685`, a zap
 1. **Backend 2.0.20.39, branch `codex/biledo-integration`** — poprawka czasu blokady zadań zakupów i zwrotów dostawców zewnętrznych. WAR buduje i wdraża operator. Bez migracji, dodatkowej paczki WP i zmian Helpdesku.
 2. Po potwierdzeniu wdrożenia sprawdzić istniejące zamówienie 785 i osobno przygotować wznowienie wyłącznie tego rekordu, jeśli nadal ma `WORK_INTERRUPTED`, pustą kwotę i numer dostawcy oraz brak płatności. Nie odblokowywać zbiorczo rekordów w `REVIEW` ani nie ponawiać nieznanych operacji dostawcy.
 
-Poprawkę przygotowano lokalnie. Odbiór rzeczywistego zakupu na TST, przekierowanie do płatności i dostarczenie biletu pozostają do wykonania po wdrożeniu.
+Operator potwierdził wdrożenie poprawki na TST. Ponowny odczyt przez Helpdesk potwierdził, że istniejące zamówienie 785 nadal oczekuje w `REVIEW / WORK_INTERRUPTED`. Przygotowanie wznowienia opisano w `2026-12-03-biledo-wznowienie-785.md`; nie wykonano go na serwerze. Odbiór rzeczywistego zakupu, przekierowanie do płatności i dostarczenie biletu pozostają do wykonania.
