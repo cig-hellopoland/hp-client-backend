@@ -2,7 +2,7 @@
 
 Operator potwierdził wdrożenie backendu z poprawką dokładności czasu blokad. Ponowny odczyt przez Helpdesk nadal wskazał `REVIEW / WORK_INTERRUPTED`, brak numeru Biledo oraz oczekiwanie na wpłatę. Wcześniejszy odczyt SQL operatora potwierdził brak kwoty B2B i `paid_at`.
 
-Poniższy SQL jest przygotowany **wyłącznie dla TST, zamówienia 785 i biletu na 4 grudnia 2026 o 09:00**. Nie uruchomiono go na serwerze. Przywraca istniejące zamówienie do etapu wyceny; normalny worker może następnie utworzyć rezerwację w sandboxie Biledo i transakcję płatniczą. SQL nie pobiera pieniędzy ani nie wykonuje `payoff`.
+Poniższy SQL przygotowano **wyłącznie dla TST, zamówienia 785 i biletu na 4 grudnia 2026 o 09:00**. Operator wykonał go i przekazał wynik `785 | QUOTE`. Przywraca istniejące zamówienie do etapu wyceny; normalny worker może następnie utworzyć rezerwację w sandboxie Biledo i transakcję płatniczą. SQL nie pobiera pieniędzy ani nie wykonuje `payoff`.
 
 Blokuje wiersze zamówienia i procesu w tej samej kolejności co backend. Zmienia oba rekordy atomowo. Status HP wraca do `NEW`, ponieważ `openPaymentForExternalOrder` wymaga tego statusu. Ponowne wykonanie po wznowieniu lub niespełnienie dowolnego warunku daje zero zmienionych rekordów.
 
@@ -41,3 +41,17 @@ COMMIT;
 ```
 
 SQL sprawdzono na pustym lokalnym PostgreSQL: wznowienie pojedynczego rekordu i przywrócenie `NEW`, brak zmian w innym zamówieniu, ponowienie bez zmian oraz odmowę przy zapisanej kwocie B2B, referencji dostawcy, wpłacie, transakcji TPay, aktywnym przetwarzaniu i innym środowisku. To sprawdzenie SQL nie potwierdza jeszcze przebiegu zakupu na TST.
+
+## Wynik wznowienia na TST
+
+Ponowny odczyt przez Helpdesk potwierdził `WAITING_RESERVATION` i zapis referencji Biledo `a005ad06-73b6-4dc3-8157-fbaec2d272d0`. Następny odczyt wskazał `REVIEW / PROVIDER_ERROR_OPEN_PAYMENT`, z oczekiwaniem na wpłatę i bez wydanych biletów. Tym samym HP zapisało wynik wyceny i przeszło etap rezerwacji; nowy błąd dotyczy etapu otwarcia płatności i wymaga osobnego sprawdzenia. Nie ponawiać powyższego SQL ani nie usuwać referencji dostawcy.
+
+Przygotowano tylko do odczytu `scripts/biledo-tst/diagnose-payment-785.py`: podaje, czy plik runtime wskazuje sandbox TPay i zawiera dane autoryzacji, oraz ograniczone metadane logów zamówienia 785. Nie drukuje wartości danych autoryzacji, treści żądań/odpowiedzi TPay, kodów biletów ani danych kupującego. Stan efektywnej konfiguracji wymaga interpretacji wraz z wynikiem — brak nadpisania runtime może oznaczać użycie wartości wbudowanej w WAR.
+
+## Dodatkowe terminy i zwrot
+
+Na prośbę operatora przez Helpdesk ręcznie zaimportowano do istniejącej oferty HP 644 dwa dodatkowe warianty biletu normalnego: **4 grudnia 2026 o 09:30 i 10:00 Europe/Warsaw**. Pozostawiono dotychczasową cenę detaliczną tej oferty **11 PLN**. Dla obu wariantów potwierdzono zapis, włączenie i „Zapisano ustawienia wariantu”; nie utworzono nowych partnerów, obiektów ani ofert. Publikacja istniejącej oferty była już aktywna.
+
+Po cyklu synchronizacji o 15:00 odczyt publicznego `available-tickets` potwierdził trzy opcje 4 grudnia: 09:00, 09:30 i 10:00 po 1100 groszy. W świeżo otwartej stronie WP oferty 644 potwierdzono wszystkie trzy terminy w formularzu. Po wybraniu nowego terminu 10:00 i pobraniu dostępności przycisk płatności był aktywny. Nie wpisywano danych kupującego, nie zaznaczano regulaminu ani nie składano nowego zamówienia.
+
+Zwrot zamówienia 785 nie jest obecnie dostępny: brak zarejestrowanej wpłaty i wydanych biletów, a obsługa zwrotu wymaga opłaconego zamówienia oraz aktywnego biletu dostawcy. Nie wysyłano zgłoszenia zwrotu ani żądania zwrotu płatności.
