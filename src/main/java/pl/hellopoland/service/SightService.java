@@ -78,7 +78,9 @@ public class SightService extends ServiceSuperclass {
     if (config.isCurrentPartner()) {
       config.setPartner(partnerService.findByUserEmail(ctx.getCallerPrincipal().getName()).getId());
     }
-    List<Sight> sights = partnerUserAccessService.filterAllowedSights(getQuery(config).getResultList());
+    // Access filtering may return an immutable snapshot; sort a local copy.
+    List<Sight> sights = new ArrayList<>(
+        partnerUserAccessService.filterAllowedSights(getQuery(config).getResultList()));
     User loggedUser = userService.getLoggedUser();
     if (loggedUser != null) {
       List<Long> favourites = getAllFavouritesIdsForLoggedUser(loggedUser);

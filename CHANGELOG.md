@@ -32,6 +32,11 @@ w tym pliku. Zmiany przygotowywane do następnego wydania zapisujemy w sekcji
 
 - Raport ostatniej sprzedaży Helpdesku zwraca nazwę biletu i liczbę biletów z pozycji zamówienia.
 
+## 2.0.20.38 — 2026-12-03
+
+- Poprawiono sortowanie publicznego katalogu obiektów po filtrowaniu uprawnień: sortowana jest lokalna kopia zamiast niemodyfikowalnej listy. Obsługuje także puste wyniki.
+- Poprawiono uzupełnianie personalizowanych propozycji po odfiltrowaniu niedostępnych ofert, także gdy wynik jest pustą niemodyfikowalną listą. Oba przypadki powodowały `UnsupportedOperationException` i HTTP 500. Bez zmiany reguł dostępu, dostępności ani dodatkowych migracji.
+
 ## 2.0.20.37 — 2026-11-30
 
 - Rozszerzono raport ostatniej sprzedaży Helpdesku o słownik i filtr dostawców, środowisko, zakupy z wydanymi biletami oraz zapisane identyfikatory i stany realizacji. Źródłem jest zakup, a nie obecne przypisanie oferty; dotychczasowy zakres uprawnień pozostaje zachowany.

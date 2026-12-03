@@ -163,6 +163,8 @@ public class SightEventServiceMarketAPI {
           "Cannot generate personalized Sight Events. Fill 'sameCategorySightEventIds' array in config.");
     }
     PagedCollection<SightEventDTO> pc = getList(config);
+    // Visibility filtering can return List.of() when no offer can be sold.
+    pc.items = new ArrayList<>(pc.items);
     int missingAmount = config.getPageSize() - pc.items.size();
     if (missingAmount > 0) {
       config.setPageSize(missingAmount);
