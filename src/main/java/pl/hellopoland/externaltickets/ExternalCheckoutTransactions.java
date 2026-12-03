@@ -178,7 +178,7 @@ public class ExternalCheckoutTransactions extends ServiceSuperclass {
       return null;
     }
     checkout.processing = true;
-    checkout.nextCheckAt = now.plus(WORK_LEASE);
+    checkout.nextCheckAt = ExternalWorkLease.until(now, WORK_LEASE);
     return checkout;
   }
 
@@ -197,7 +197,7 @@ public class ExternalCheckoutTransactions extends ServiceSuperclass {
       throw new ConflictingException("Zamówienie wymaga ręcznego wyjaśnienia wpłaty lub rezerwacji.");
     }
     checkout.processing = true;
-    checkout.nextCheckAt = Instant.now().plus(WORK_LEASE);
+    checkout.nextCheckAt = ExternalWorkLease.until(Instant.now(), WORK_LEASE);
     return checkout;
   }
 

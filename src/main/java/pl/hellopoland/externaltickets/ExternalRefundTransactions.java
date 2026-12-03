@@ -89,7 +89,7 @@ public class ExternalRefundTransactions extends ServiceSuperclass {
       return null;
     }
     refund.processing = true;
-    refund.nextCheckAt = Instant.now().plusSeconds(120);
+    refund.nextCheckAt = ExternalWorkLease.until(Instant.now(), java.time.Duration.ofSeconds(120));
     return new Work(refund.id, refund.state, refund.nextCheckAt, checkout.providerOrderRef,
         order.getTPayPaymentId(), checkout.selection.copy(), refund.ticketRef, refund.amountMinor, refund.note, refund.paymentRef,
         refund.paymentAttempted);

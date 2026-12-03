@@ -32,6 +32,12 @@ w tym pliku. Zmiany przygotowywane do następnego wydania zapisujemy w sekcji
 
 - Raport ostatniej sprzedaży Helpdesku zwraca nazwę biletu i liczbę biletów z pozycji zamówienia.
 
+## 2.0.20.39 — 2026-12-03
+
+- Ujednolicono dokładność identyfikatora czasowego blokady zadań zakupów i zwrotów z dokładnością PostgreSQL do mikrosekund. Wyniki etapów zachowują zgodność po ponownym odczycie bazy; zapobiega to pomijaniu zapisu wyceny lub wyniku operacji i późniejszemu `WORK_INTERRUPTED`.
+- Poprawka obejmuje zakupy, ręczne uzgadnianie wydania biletów oraz zwroty wszystkich dostawców zewnętrznych. Zachowano odrzucanie wyników starej blokady i ochronę przed ponowieniem zwrotu płatności. Bez migracji i automatycznego odblokowywania zamówień w `REVIEW`.
+- Dodano testy precyzji oraz rzeczywistego odczytu JDBC z lokalnego PostgreSQL: zapis wyceny, obsługa błędu, uzgadnianie i zapis próby zwrotu płatności.
+
 ## 2.0.20.38 — 2026-12-03
 
 - Poprawiono sortowanie publicznego katalogu obiektów po filtrowaniu uprawnień: sortowana jest lokalna kopia zamiast niemodyfikowalnej listy. Obsługuje także puste wyniki.
