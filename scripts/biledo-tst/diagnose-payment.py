@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Read-only TST payment diagnostics; never print raw properties or log bodies."""
+"""TST payment diagnostics; optional OAuth-only probe, with no transaction requests."""
+import argparse
 import json
 import re
 import subprocess
@@ -8,6 +9,94 @@ import sys
 CONTAINER = 'hello_poland_tst'
 PROPERTIES = '/opt/jboss/wildfly/standalone/deployments/local.runtime.properties'
 TST_PROPERTIES_SOURCE = '/srv/hpl/tst/config/hpl-tst.config.properties'
+
+# The probe uses the container's JDK and Java Properties loader, like the backend.
+# No credentials appear in command arguments or source code. Response bodies stay in memory.
+OAUTH_PROBE_SOURCE = r'''
+import java.io.*;
+import java.net.*;
+import java.net.http.*;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.*;
+
+class OAuthProbe {
+  static final String API = "https://openapi.sandbox.tpay.com";
+  static String form(String id, String secret) {
+    return "client_id=" + URLEncoder.encode(id, StandardCharsets.UTF_8)
+        + "&client_secret=" + URLEncoder.encode(secret, StandardCharsets.UTF_8);
+  }
+  static String summary(String mode, int status, HttpClient.Version version, String type, String body) {
+    String format = body.stripLeading().startsWith("<") ? "HTML"
+        : body.stripLeading().startsWith("{") ? "JSON_OBJECT" : "OTHER";
+    type = type.toLowerCase(Locale.ROOT).split(";", 2)[0].strip();
+    if (!Set.of("application/json", "text/html", "text/plain", "application/problem+json").contains(type)) type = "OTHER";
+    String lower = body.toLowerCase(Locale.ROOT);
+    String oauthError = "UNCLASSIFIED";
+    for (String code : List.of("invalid_client", "invalid_request", "unauthorized_client", "invalid_grant")) {
+      if (lower.contains("\"" + code + "\"")) oauthError = code.toUpperCase(Locale.ROOT);
+    }
+    boolean tokenField = body.matches("(?s).*\\\"access_token\\\"\\s*:.*");
+    boolean edgePage = lower.contains("access denied") || lower.contains("request blocked")
+        || lower.contains("cloudflare") || lower.contains("incapsula") || lower.contains("captcha");
+    return mode + ": HTTP=" + status + " PROTOCOL=" + version + " CONTENT_TYPE=" + type
+        + " BODY_KIND=" + format + " TOKEN_FIELD_PRESENT=" + tokenField
+        + " EDGE_PAGE_HINT=" + edgePage + " OAUTH_ERROR=" + oauthError;
+  }
+  public static void main(String[] args) {
+    try {
+      if (args.length == 1 && args[0].equals("--self-test")) {
+        if (!form("a+b", "c&d=ą").equals("client_id=a%2Bb&client_secret=c%26d%3D%C4%85")) throw new AssertionError();
+        String check = summary("OAUTH_FORM", 403, HttpClient.Version.HTTP_2, "text/html; charset=UTF-8",
+            "<html>Access denied private-secret private-payer@example.test</html>");
+        if (check.contains("private-") || !check.contains("EDGE_PAGE_HINT=true")) throw new AssertionError();
+        check = summary("OAUTH_FORM", 200, HttpClient.Version.HTTP_2, "application/json", "{\"access_token\":\"private-token\"}");
+        if (check.contains("private-") || !check.contains("TOKEN_FIELD_PRESENT=true")) throw new AssertionError();
+        check = summary("OAUTH_FORM", 401, HttpClient.Version.HTTP_2, "application/json", "{\"error\":\"invalid_client\"}");
+        if (!check.contains("OAUTH_ERROR=INVALID_CLIENT")) throw new AssertionError();
+        System.out.println("OAUTH_PROBE_SELF_TEST: OK");
+        return;
+      }
+      Properties properties = new Properties();
+      try (var reader = new InputStreamReader(new FileInputStream(
+          "/opt/jboss/wildfly/standalone/deployments/local.runtime.properties"), StandardCharsets.UTF_8)) {
+        properties.load(reader);
+      }
+      if (!API.equals(properties.getProperty("tpay.apiUrl", "").replaceAll("/+$", ""))) {
+        System.out.println("OAUTH_PROBE_STOP: sandbox URL required in runtime override"); return;
+      }
+      String id = properties.getProperty("tpay.clientId", "");
+      String secret = properties.getProperty("tpay.clientSecret", "");
+      if (id.isBlank() || secret.isBlank()) {
+        System.out.println("OAUTH_PROBE_STOP: runtime credentials missing"); return;
+      }
+      var client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5))
+          .followRedirects(HttpClient.Redirect.NEVER).build();
+      for (boolean encodedForm : new boolean[]{false, true}) {
+        String mode = encodedForm ? "OAUTH_FORM" : "OAUTH_BASIC";
+        try {
+          var request = HttpRequest.newBuilder(URI.create(API + "/oauth/auth")).timeout(Duration.ofSeconds(15));
+          if (encodedForm) {
+            request.header("Content-Type", "application/x-www-form-urlencoded")
+                .header("Accept", "application/json").POST(HttpRequest.BodyPublishers.ofString(form(id, secret)));
+          } else {
+            request.header("Authorization", "Basic " + Base64.getEncoder().encodeToString(
+                (id + ":" + secret).getBytes(StandardCharsets.UTF_8))).POST(HttpRequest.BodyPublishers.noBody());
+          }
+          var response = client.send(request.build(), HttpResponse.BodyHandlers.ofString());
+          System.out.println(summary(mode, response.statusCode(), response.version(),
+              response.headers().firstValue("Content-Type").orElse(""), response.body()));
+        } catch (Exception failure) {
+          System.out.println(mode + ": FAILED_CLASS=" + failure.getClass().getSimpleName());
+          if (failure instanceof InterruptedException) { Thread.currentThread().interrupt(); return; }
+        }
+      }
+    } catch (Exception failure) {
+      System.out.println("OAUTH_PROBE_STOP: " + failure.getClass().getSimpleName());
+    }
+  }
+}
+'''
 
 
 def verify_target(identity):
@@ -19,8 +108,8 @@ def verify_target(identity):
         raise RuntimeError('STOP: expected the known read-only TST configuration mount')
 
 
-def run(args):
-    result = subprocess.run(args, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=60)
+def run(args, data=None):
+    result = subprocess.run(args, input=data, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=60)
     if result.returncode:
         raise RuntimeError('Cannot read the named TST container; raw output omitted')
     return result.stdout + result.stderr
@@ -73,8 +162,12 @@ def report_logs(raw):
         print('NO_MATCHING_LOG_SUMMARY: the current container may have rotated or older logs')
 
 
-def main():
-    print('PAYMENT_DIAGNOSTIC_VERSION: 20261203-r2')
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--probe-oauth', action='store_true',
+                        help='Compare two sandbox OAuth requests only; never create a transaction')
+    args = parser.parse_args(argv)
+    print('PAYMENT_DIAGNOSTIC_VERSION: 20261203-r3')
     try:
         run(['docker', 'info'])
         docker = ['docker']
@@ -94,6 +187,17 @@ def main():
           'YES' if api.rstrip('/') == 'https://openapi.sandbox.tpay.com' else 'NO')
     for key in ('tpay.clientId', 'tpay.clientSecret'):
         print(key + ' configured in runtime override:', 'YES' if values.get(key) else 'NO')
+    if args.probe_oauth:
+        if api is None or api.rstrip('/') != 'https://openapi.sandbox.tpay.com':
+            raise RuntimeError('STOP: OAuth probe requires the sandbox URL in the verified runtime override')
+        output = run([*docker, 'exec', '-i', CONTAINER, 'java', '--source', '21', '/dev/stdin'], OAUTH_PROBE_SOURCE)
+        lines = [line for line in output.splitlines() if line.startswith(('OAUTH_BASIC:', 'OAUTH_FORM:', 'OAUTH_PROBE_STOP:'))]
+        if not lines:
+            raise RuntimeError('OAuth probe unavailable; raw Java output omitted')
+        for line in lines:
+            print(line)
+        print('Scope: two sandbox OAuth requests. No orders, transactions, payoffs or refunds requested.')
+        return
     report_logs(run([*docker, 'logs', '--since', '60m', '--tail', '15000', CONTAINER]))
     print('Scope: named TST runtime override and selected log metadata. No reservation or payment requests performed.')
 

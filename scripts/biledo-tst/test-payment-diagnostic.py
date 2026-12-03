@@ -39,7 +39,7 @@ class DiagnosticTest(unittest.TestCase):
         output = io.StringIO()
         try:
             with contextlib.redirect_stdout(output):
-                DIAGNOSTIC.main()
+                DIAGNOSTIC.main([])
         finally:
             DIAGNOSTIC.run = original
         return output.getvalue(), commands
@@ -79,6 +79,39 @@ class DiagnosticTest(unittest.TestCase):
         self.assertNotIn('@example.test', output)
         self.assertIn('endpoint=oauth/auth status=401', output)
         self.assertIn('java.lang.RuntimeException', output)
+
+    def test_oauth_probe_uses_container_jdk_without_transaction_or_log_requests(self):
+        calls = []
+        def fake_run(args, data=None):
+            calls.append((args, data))
+            if args[1] == 'info':
+                return ''
+            if args[1] == 'inspect':
+                return json.dumps(IDENTITY)
+            if 'cat' in args:
+                return 'tpay.apiUrl=https\\://openapi.sandbox.tpay.com\ntpay.clientId=runtime-fixture-client-8646\ntpay.clientSecret=runtime-fixture-secret-4935\n'
+            if 'java' in args:
+                return 'OAUTH_BASIC: HTTP=403\nOAUTH_FORM: HTTP=200 TOKEN_FIELD_PRESENT=true\n'
+            raise AssertionError(args)
+        original = DIAGNOSTIC.run
+        DIAGNOSTIC.run = fake_run
+        output = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(output):
+                DIAGNOSTIC.main(['--probe-oauth'])
+        finally:
+            DIAGNOSTIC.run = original
+        result = output.getvalue()
+        self.assertIn('OAUTH_FORM: HTTP=200', result)
+        self.assertNotIn('private-', result)
+        self.assertFalse(any('logs' in args for args, _ in calls))
+        java = [(args, data) for args, data in calls if 'java' in args]
+        self.assertEqual(len(java), 1)
+        self.assertEqual(java[0][1], DIAGNOSTIC.OAUTH_PROBE_SOURCE)
+        self.assertNotIn('private-', ' '.join(java[0][0]))
+        self.assertNotIn('runtime-fixture-client-8646', java[0][1])
+        self.assertNotIn('runtime-fixture-secret-4935', java[0][1])
+        self.assertNotIn('runtime-fixture-', result)
 
 
 if __name__ == '__main__':

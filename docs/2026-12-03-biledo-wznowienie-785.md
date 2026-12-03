@@ -69,3 +69,17 @@ Pierwsze wykonanie skryptu przez operatora zatrzymało się na wymaganiu `jakart
 Rewizja `20261203-r2` sprawdza metadane Docker: dokładną nazwę `/hello_poland_tst` oraz pojedynczy mount tylko do odczytu z `/srv/hpl/tst/config/hpl-tst.config.properties` do oczekiwanego `local.runtime.properties`. Nie odczytuje całego środowiska kontenera ani nie łączy się z bazą. Klucz bazy może być pominięty; jawna inna wartość nadal zatrzymuje skrypt. Testy obejmują brak i obecność klucza bazy, inne środowisko, niewłaściwy lub zapisywalny mount oraz pomijanie danych prywatnych w wyjściu.
 
 Do uruchomienia wystarczy ponownie skopiować sam `upload_tmp/diagnose-biledo-payment-tst.py` z katalogu głównego workspace do serwerowego `~/tmp`. Backend i WordPress nie wymagają wdrożenia dla tej korekty narzędzia. Skrypt nie tworzy ani nie ponawia zamówienia lub płatności.
+
+## HTTP 403 autoryzacji TPay i test formatu żądania
+
+Operator uruchomił diagnostykę r2. Potwierdziła poprawny sandbox URL oraz obecność obu danych dostępowych w runtime. Zamówienia HP 785 i 786 miały po jednej pozycji i kwotę 1100 groszy. Wyjątki wskazują `TPayClient.login`, odpowiedź HTTP **403** z `/oauth/auth` i `JsonParseException`; nie powstało potwierdzone przekierowanie do TPay. Nie ujawniano danych kupującego ani kluczy. Zamówienia 785 pozostawiono bez zmian zgodnie z poleceniem operatora.
+
+Sprawdzono [oficjalną dokumentację autoryzacji](https://docs-api.tpay.com/en/first-steps/authorization/) oraz [środowisk TPay](https://docs-api.tpay.com/en/first-steps/environments/). Dokumentacja opisuje POST `application/x-www-form-urlencoded` z `client_id` i `client_secret`; kod używa pustego POST i nagłówka Basic. Sama różnica nie dowodzi jeszcze przyczyny 403 — należy odróżnić odrzucenie danych od odpowiedzi bramy lub blokady połączenia.
+
+Rewizja skryptu `20261203-r3` dodaje jawny tryb `--probe-oauth`. Wykonuje dwa ograniczone czasowo żądania wyłącznie do `https://openapi.sandbox.tpay.com/oauth/auth`: zgodne z dotychczasowym Basic oraz opisanym w dokumentacji formularzem. Uruchamia kod Java z JDK tego samego kontenera i wczytuje plik przez Java Properties, tak jak backend. Wymaga zweryfikowanego kontenera i mountu TST oraz sandbox URL. Nie przekazuje kluczy w argumentach procesu, nie podąża za przekierowaniami i nie wypisuje treści odpowiedzi ani tokenów. Pokazuje status, protokół, rodzaj treści, obecność pola tokenu i wskazówki odpowiedzi blokującej. Nie tworzy zamówienia, transakcji, zwrotu ani `payoff`.
+
+Lokalnie sprawdzono testy diagnostyki z atrapą Dockera, kodowanie formularza ze znakami specjalnymi, klasyfikację odpowiedzi i pomijanie prywatnych danych w rzeczywistym Java 21. Nie wykonywano żądań autoryzacji TPay z komputera lokalnego; wynik próby z serwera pozostaje do odczytu. Następny krok dla operatora:
+
+```bash
+python3 ~/tmp/diagnose-biledo-payment-tst.py --probe-oauth
+```
