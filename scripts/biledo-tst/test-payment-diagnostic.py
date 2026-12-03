@@ -4,8 +4,10 @@ import copy
 import importlib.util
 import io
 import json
+import subprocess
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 SPEC = importlib.util.spec_from_file_location('diagnostic', Path(__file__).with_name('diagnose-payment.py'))
 DIAGNOSTIC = importlib.util.module_from_spec(SPEC)
@@ -90,7 +92,7 @@ class DiagnosticTest(unittest.TestCase):
                 return json.dumps(IDENTITY)
             if 'cat' in args:
                 return 'tpay.apiUrl=https\\://openapi.sandbox.tpay.com\ntpay.clientId=runtime-fixture-client-8646\ntpay.clientSecret=runtime-fixture-secret-4935\n'
-            if 'java' in args:
+            if 'sh' in args:
                 return 'OAUTH_BASIC: HTTP=403\nOAUTH_FORM: HTTP=200 TOKEN_FIELD_PRESENT=true\n'
             raise AssertionError(args)
         original = DIAGNOSTIC.run
@@ -105,13 +107,24 @@ class DiagnosticTest(unittest.TestCase):
         self.assertIn('OAUTH_FORM: HTTP=200', result)
         self.assertNotIn('private-', result)
         self.assertFalse(any('logs' in args for args, _ in calls))
-        java = [(args, data) for args, data in calls if 'java' in args]
+        java = [(args, data) for args, data in calls if 'sh' in args]
         self.assertEqual(len(java), 1)
         self.assertEqual(java[0][1], DIAGNOSTIC.OAUTH_PROBE_SOURCE)
         self.assertNotIn('private-', ' '.join(java[0][0]))
         self.assertNotIn('runtime-fixture-client-8646', java[0][1])
         self.assertNotIn('runtime-fixture-secret-4935', java[0][1])
         self.assertNotIn('runtime-fixture-', result)
+        self.assertIn('mktemp', java[0][0][-1])
+        self.assertIn('trap', java[0][0][-1])
+        self.assertNotIn('/dev/stdin', java[0][0][-1])
+
+    def test_java_failure_has_specific_reason_and_no_raw_private_output(self):
+        failed = subprocess.CompletedProcess(['docker'], 1, '', 'error: invalid source release: 21 private-token')
+        with patch.object(DIAGNOSTIC.subprocess, 'run', return_value=failed):
+            with self.assertRaises(RuntimeError) as failure:
+                DIAGNOSTIC.run(['docker', 'exec'], 'fixed non-secret source')
+        self.assertIn('JAVA_VERSION_UNSUPPORTED', str(failure.exception))
+        self.assertNotIn('private-token', str(failure.exception))
 
 
 if __name__ == '__main__':

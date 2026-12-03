@@ -83,3 +83,11 @@ Lokalnie sprawdzono testy diagnostyki z atrapą Dockera, kodowanie formularza ze
 ```bash
 python3 ~/tmp/diagnose-biledo-payment-tst.py --probe-oauth
 ```
+
+## Korekta uruchomienia próby OAuth — r4
+
+Operator uruchomił r3 z `--probe-oauth`, ale po sprawdzeniu konfiguracji otrzymał `Cannot read the named TST container; raw output omitted`. Poprzedni wrapper przypisywał dowolny niezerowy kod wyjścia do odczytu kontenera, również przy uruchamianiu Javy. Nie otrzymano metadanych odpowiedzi OAuth; dokładna przyczyna błędu startu na serwerze pozostaje niepotwierdzona.
+
+Rewizja `20261203-r4` zastępuje uruchamianie źródła z `/dev/stdin` zwykłym plikiem tymczasowym w kontenerze. Plik zawiera wyłącznie stały kod, ma ograniczone prawa i jest usuwany przez `trap`. Najpierw wykonywany jest test programu bez połączenia z API (`OAUTH_PROBE_SELF_TEST: OK`), następnie porównanie dwóch formatów OAuth. Błędy startu mają osobną kategorię i kod wyjścia; surowe wyjście procesu nadal jest pomijane.
+
+Lokalnie przeszło osiem testów diagnostyki, w tym kontrola bezpiecznego błędu Javy. Rzeczywiste uruchomienie tego samego wrappera w Bash i Java 21 potwierdziło test programu oraz dojście do odczytu konfiguracji; brak lokalnego pliku kontenera zatrzymał program przed jakimkolwiek połączeniem OAuth. Nie potwierdza to jeszcze działania na TST ani rozwiązania HTTP 403. Do podmiany jest wyłącznie skrypt diagnostyczny w `~/tmp`; backend i WP nie wymagają wdrożenia dla r4.

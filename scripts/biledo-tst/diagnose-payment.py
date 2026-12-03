@@ -10,6 +10,17 @@ CONTAINER = 'hello_poland_tst'
 PROPERTIES = '/opt/jboss/wildfly/standalone/deployments/local.runtime.properties'
 TST_PROPERTIES_SOURCE = '/srv/hpl/tst/config/hpl-tst.config.properties'
 
+# Use a regular source file: source launchers need not support /dev/stdin.
+# This file contains only the fixed probe source, never credentials or tokens.
+OAUTH_PROBE_COMMAND = '''set -eu
+umask 077
+probe_file=$(mktemp /tmp/hp-tpay-oauth-XXXXXX.java)
+trap 'rm -f -- "$probe_file"' EXIT HUP INT TERM
+cat > "$probe_file"
+java --source 21 "$probe_file" --self-test
+java --source 21 "$probe_file"
+'''
+
 # The probe uses the container's JDK and Java Properties loader, like the backend.
 # No credentials appear in command arguments or source code. Response bodies stay in memory.
 OAUTH_PROBE_SOURCE = r'''
@@ -111,6 +122,23 @@ def verify_target(identity):
 def run(args, data=None):
     result = subprocess.run(args, input=data, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=60)
     if result.returncode:
+        if data is not None:
+            raw = result.stdout + result.stderr
+            reason = 'JAVA_LAUNCH_FAILED'
+            for label, marker in (
+                ('JAVA_NOT_FOUND', 'java: not found'),
+                ('JAVA_SOURCE_UNSUPPORTED', 'Unrecognized option: --source'),
+                ('JAVA_COMPILER_MISSING', 'jdk.compiler'),
+                ('JAVA_VERSION_UNSUPPORTED', 'invalid source release'),
+                ('JAVA_SOURCE_ERROR', 'error:'),
+                ('TEMP_FILE_DENIED', 'Permission denied'),
+                ('JAVA_MEMORY_UNAVAILABLE', 'Could not reserve enough space'),
+            ):
+                if marker in raw:
+                    reason = label
+                    break
+            raise RuntimeError('OAuth probe startup failed: ' + reason + ' (exit ' + str(result.returncode)
+                               + '); raw output omitted')
         raise RuntimeError('Cannot read the named TST container; raw output omitted')
     return result.stdout + result.stderr
 
@@ -167,7 +195,7 @@ def main(argv=None):
     parser.add_argument('--probe-oauth', action='store_true',
                         help='Compare two sandbox OAuth requests only; never create a transaction')
     args = parser.parse_args(argv)
-    print('PAYMENT_DIAGNOSTIC_VERSION: 20261203-r3')
+    print('PAYMENT_DIAGNOSTIC_VERSION: 20261203-r4')
     try:
         run(['docker', 'info'])
         docker = ['docker']
@@ -190,13 +218,13 @@ def main(argv=None):
     if args.probe_oauth:
         if api is None or api.rstrip('/') != 'https://openapi.sandbox.tpay.com':
             raise RuntimeError('STOP: OAuth probe requires the sandbox URL in the verified runtime override')
-        output = run([*docker, 'exec', '-i', CONTAINER, 'java', '--source', '21', '/dev/stdin'], OAUTH_PROBE_SOURCE)
-        lines = [line for line in output.splitlines() if line.startswith(('OAUTH_BASIC:', 'OAUTH_FORM:', 'OAUTH_PROBE_STOP:'))]
+        output = run([*docker, 'exec', '-i', CONTAINER, 'sh', '-c', OAUTH_PROBE_COMMAND], OAUTH_PROBE_SOURCE)
+        lines = [line for line in output.splitlines() if line.startswith(('OAUTH_BASIC:', 'OAUTH_FORM:', 'OAUTH_PROBE_STOP:', 'OAUTH_PROBE_SELF_TEST:'))]
         if not lines:
             raise RuntimeError('OAuth probe unavailable; raw Java output omitted')
         for line in lines:
             print(line)
-        print('Scope: two sandbox OAuth requests. No orders, transactions, payoffs or refunds requested.')
+        print('Scope: sandbox OAuth endpoint only. No orders, transactions, payoffs or refunds requested.')
         return
     report_logs(run([*docker, 'logs', '--since', '60m', '--tail', '15000', CONTAINER]))
     print('Scope: named TST runtime override and selected log metadata. No reservation or payment requests performed.')
