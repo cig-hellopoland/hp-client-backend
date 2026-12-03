@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only TST payment diagnostics for order 785; never print raw properties or log bodies."""
+"""Read-only TST payment diagnostics; never print raw properties or log bodies."""
 import re
 import subprocess
 import sys
@@ -9,7 +9,7 @@ PROPERTIES = '/opt/jboss/wildfly/standalone/deployments/local.runtime.properties
 
 
 def run(args):
-    result = subprocess.run(args, capture_output=True, text=True, timeout=60)
+    result = subprocess.run(args, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=60)
     if result.returncode:
         raise RuntimeError('Cannot read the named TST container; raw output omitted')
     return result.stdout + result.stderr
@@ -29,24 +29,33 @@ def configuration(raw):
 def report_logs(raw):
     found = set()
     for line in raw.splitlines():
-        worker = re.search(r'External checkout 785 requires review \(([A-Z_]+), ([A-Za-z0-9_.$]+)\)', line)
+        worker = re.search(r'External checkout (\d+) requires review \(([A-Z_]+), ([A-Za-z0-9_.$]+)\)', line)
         if worker:
-            found.add('ORDER_785_REVIEW: stage=' + worker.group(1) + ' exception=' + worker.group(2))
+            found.add('ORDER_' + worker.group(1) + '_REVIEW: stage=' + worker.group(2) + ' exception=' + worker.group(3))
         if 'Testowe zamówienie wymaga sandboxa TPay.' in line:
             found.add('TPAY_SANDBOX_REQUIRED_EXCEPTION_FOUND')
         if 'Nie można rozpocząć płatności dla tego zamówienia.' in line:
             found.add('ORDER_PAYMENT_STATE_EXCEPTION_FOUND')
-        price = re.search(r'TPAY createPayment: orderId=785 sightEntries=(-?\d+) orderEntries=(\d+) amount=(\d+)', line)
+        price = re.search(r'TPAY createPayment: orderId=(\d+) sightEntries=(-?\d+) orderEntries=(\d+) amount=(\d+)', line)
         if price:
-            found.add('ORDER_785_PAYMENT: sightEntries=' + price.group(1) + ' entries=' + price.group(2) + ' amountMinor=' + price.group(3))
+            found.add('ORDER_' + price.group(1) + '_PAYMENT: sightEntries=' + price.group(2) + ' entries=' + price.group(3) + ' amountMinor=' + price.group(4))
         for error in ('java.net.ConnectException', 'java.net.http.HttpTimeoutException',
                       'javax.net.ssl.SSLHandshakeException', 'jakarta.persistence.PersistenceException'):
             if error in line:
                 found.add('ERROR_CLASS_IN_TST_LOGS: ' + error)
         # Status codes contain no payer data; they may include other TST orders.
-        status = re.search(r'TPAY /transactions status=(\d{3})\b', line)
+        status = re.search(r'TPAY /(transactions|oauth/auth) status=(\d{3})\b', line)
         if status:
-            found.add('TPAY_HTTP_STATUS_IN_TST_LOGS: ' + status.group(1))
+            found.add('TPAY_HTTP_STATUS_IN_TST_LOGS: endpoint=' + status.group(1) + ' status=' + status.group(2))
+        missing_token = re.search(r'TPAY oauth missing access_token; status=(\d{3})\b', line)
+        if missing_token:
+            found.add('TPAY_OAUTH_MISSING_TOKEN_IN_TST_LOGS: status=' + missing_token.group(1))
+        cause = re.search(r'Caused by:\s+([A-Za-z0-9_.$]+(?:Exception|Error))\b', line)
+        if cause:
+            found.add('CAUSE_CLASS_IN_TST_LOGS: ' + cause.group(1))
+        frame = re.search(r'\bat\s+([A-Za-z0-9_.$/-]+(?:OrderService|TPayClient|BiledoTicketAdapter|ExternalCheckoutWorker)[A-Za-z0-9_.$]*\([A-Za-z0-9_.$]+\.java:\d+\))', line)
+        if frame:
+            found.add('PAYMENT_STACK_FRAME_IN_TST_LOGS: ' + frame.group(1))
     for message in sorted(found):
         print(message)
     if not found:

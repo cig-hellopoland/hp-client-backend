@@ -46,7 +46,7 @@ SQL sprawdzono na pustym lokalnym PostgreSQL: wznowienie pojedynczego rekordu i 
 
 Ponowny odczyt przez Helpdesk potwierdził `WAITING_RESERVATION` i zapis referencji Biledo `a005ad06-73b6-4dc3-8157-fbaec2d272d0`. Następny odczyt wskazał `REVIEW / PROVIDER_ERROR_OPEN_PAYMENT`, z oczekiwaniem na wpłatę i bez wydanych biletów. Tym samym HP zapisało wynik wyceny i przeszło etap rezerwacji; nowy błąd dotyczy etapu otwarcia płatności i wymaga osobnego sprawdzenia. Nie ponawiać powyższego SQL ani nie usuwać referencji dostawcy.
 
-Przygotowano tylko do odczytu `scripts/biledo-tst/diagnose-payment-785.py`: podaje, czy plik runtime wskazuje sandbox TPay i zawiera dane autoryzacji, oraz ograniczone metadane logów zamówienia 785. Nie drukuje wartości danych autoryzacji, treści żądań/odpowiedzi TPay, kodów biletów ani danych kupującego. Stan efektywnej konfiguracji wymaga interpretacji wraz z wynikiem — brak nadpisania runtime może oznaczać użycie wartości wbudowanej w WAR.
+Przygotowano tylko do odczytu `scripts/biledo-tst/diagnose-payment.py`: podaje, czy plik runtime wskazuje sandbox TPay i zawiera dane autoryzacji, oraz ograniczone metadane logów prób płatności. Nie drukuje wartości danych autoryzacji, treści żądań/odpowiedzi TPay, kodów biletów ani danych kupującego. Stan efektywnej konfiguracji wymaga interpretacji wraz z wynikiem — brak nadpisania runtime może oznaczać użycie wartości wbudowanej w WAR.
 
 ## Dodatkowe terminy i zwrot
 
@@ -55,3 +55,9 @@ Na prośbę operatora przez Helpdesk ręcznie zaimportowano do istniejącej ofer
 Po cyklu synchronizacji o 15:00 odczyt publicznego `available-tickets` potwierdził trzy opcje 4 grudnia: 09:00, 09:30 i 10:00 po 1100 groszy. W świeżo otwartej stronie WP oferty 644 potwierdzono wszystkie trzy terminy w formularzu. Po wybraniu nowego terminu 10:00 i pobraniu dostępności przycisk płatności był aktywny. Nie wpisywano danych kupującego, nie zaznaczano regulaminu ani nie składano nowego zamówienia.
 
 Zwrot zamówienia 785 nie jest obecnie dostępny: brak zarejestrowanej wpłaty i wydanych biletów, a obsługa zwrotu wymaga opłaconego zamówienia oraz aktywnego biletu dostawcy. Nie wysyłano zgłoszenia zwrotu ani żądania zwrotu płatności.
+
+## Kolejna próba i adres TPay
+
+Operator poprosił o pozostawienie zamówienia 785 bez dalszych zmian i samodzielnie wykonał kolejny zakup. W Helpdesku sprawdzono referencję HP `6660ea0c-9a7e-4cd8-8ffb-f6bc3ab1d115`: `REVIEW / PROVIDER_ERROR_OPEN_PAYMENT`, z zapisaną referencją Biledo `71f50764-0556-4499-bd26-b77c2b07568b`, oczekującą wpłatą i bez wydanych biletów. Nie ponawiano żadnej operacji tego zamówienia.
+
+Odczyt konfiguracji przekazany przez operatora zawierał `tpay.apiUrl=https\://openapi.sandbox.tpay.com`. Jest to prawidłowy zapis URL w Java Properties; samo wskazanie domeny nie wyjaśnia błędu. Diagnostykę rozszerzono na kolejne zamówienia oraz kody HTTP endpointu OAuth i tworzenia transakcji, nazwy klas wyjątków i wybrane ramki stosu kodu płatności. Treści komunikatów wyjątków i żądań/odpowiedzi pozostają pominięte. Metadane ogólne mogą pochodzić także z innych operacji w nazwanym kontenerze TST; nie należy przypisywać ich automatycznie do jednego zamówienia.
