@@ -73,3 +73,7 @@ Nie wdrożono zmian podczas implementacji. Przed odbiorem na TST potrzebne są: 
 Testy JUnit obejmują przygotowanie mieszanego koszyka, kolejne adaptery, pojedynczą transakcję, idempotencję, walidację JWS/kwot/terminu, odtwarzanie etapów, częściowe wydanie, uzgodnienie statusu oraz serializację zwrotów. Lokalny PostgreSQL sprawdza ponawialność migracji, niezmienione zamówienia historyczne, unikalność kluczy, blokadę konkurencyjnego pracownika i dokładność znaczników czasu.
 
 Testy WP sprawdzają wybór miejsc/regulaminów, wspólny payload i klucz, powrót/status, zachowanie nowych/zmienionych pozycji koszyka i promocje. Testy Helpdesku obejmują wspólną płatność, dowolnego dostawcę, szczegóły dzieci oraz raport. Nie jest to potwierdzenie działania wdrożonego TST.
+
+Wynik końcowy: 48 testów backendu bez błędów i pominięć, 24 testy Helpdesku, pięć zestawów WP oraz sześć testów scalania instalatora. Te same zestawy WP przeszły dla skryptu wyjętego z gotowego archiwum. Kompilacja backendu przeszła także z odczytem metadanych Git.
+
+Źródła backendu Biledo znajdują się w osobnym worktree `tmp/mixed-checkout/backend`, Helpdesk w `tmp/mixed-checkout/helpdesk`; bieżące checkouty develop zachowały wcześniejsze zmiany. Stary `git-commit-id-plugin` wymaga w linked worktree natywnego Git: do własnego polecenia Maven dodaję `-Dmaven.gitcommitid.nativegit=true`. Zweryfikowano `mvn -Dmaven.gitcommitid.nativegit=true -DskipTests compile`; WAR użytkownik buduje sam. W zwykłym checkoutcie dodatkowy parametr nie jest potrzebny.
