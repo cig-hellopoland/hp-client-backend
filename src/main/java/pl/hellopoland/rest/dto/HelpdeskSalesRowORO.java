@@ -11,6 +11,7 @@ public class HelpdeskSalesRowORO {
   public String customerEmail;
   public String status;
   public String hash;
+  public String purchaseHash;
   public String sightEventName;
   public String objectName;
   public Integer ticketPrice;

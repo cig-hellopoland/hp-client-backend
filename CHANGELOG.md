@@ -32,6 +32,12 @@ w tym pliku. Zmiany przygotowywane do następnego wydania zapisujemy w sekcji
 
 - Raport ostatniej sprzedaży Helpdesku zwraca nazwę biletu i liczbę biletów z pozycji zamówienia.
 
+## 2.0.20.40 — 2026-12-08
+
+- Dodano wspólny zakup HP: jedna transakcja TPay na całość koszyka, a po zweryfikowanej wpłacie realizacja rezerwacji HT oraz dostawców zewnętrznych przez ich adaptery. Zamówienia składowe przechowują wartość biletów, bez osobnych płatności.
+- Dodano trwałe etapy pracy, powiązanie klucza ponowienia z danymi i kontem, kontrolę kwoty, terminu i podpisu callbacku oraz podgląd realizacji w Helpdesku. Niepewne operacje wymagają wyjaśnienia, bez ponownego obciążenia klienta.
+- Dodano migrację `add_shared_purchase.sql`, czas płatności i zapas rezerwacji oraz serializację zwrotów części zakupu korzystających z tej samej transakcji TPay. Usunięto logowanie treści żądań i odpowiedzi transakcji TPay. Szczegóły: `docs/2026-12-08-wspolny-zakup.md`.
+
 ## 2.0.20.39 — 2026-12-03
 
 - Ujednolicono dokładność identyfikatora czasowego blokady zadań zakupów i zwrotów z dokładnością PostgreSQL do mikrosekund. Wyniki etapów zachowują zgodność po ponownym odczycie bazy; zapobiega to pomijaniu zapisu wyceny lub wyniku operacji i późniejszemu `WORK_INTERRUPTED`.

@@ -23,6 +23,21 @@ import static pl.hellopoland.externaltickets.ExternalCheckout.State;
 
 public class ExternalCheckoutTest {
   @Test
+  public void sharedPurchaseChildWaitsWithoutOpeningAnotherTpayTransaction() {
+    var adapter = new Adapter("BILEDO"); adapter.status = ExternalTicketAdapter.State.ACCEPTED;
+    var work = checkout(State.OPEN_PAYMENT, "BILEDO"); work.providerTotal = new BigDecimal("9.00");
+    var worker = new ExternalCheckoutWorker(); worker.adapters = registry(adapter);
+    var transitions = new Transitions() { @Override public boolean belongsToPurchase(long id) { return true; } };
+    worker.transactions = transitions;
+    worker.orders = new OrderService() {
+      @Override public TransactionCreated openPaymentForExternalOrder(long id, boolean trial) { throw new AssertionError("Only the parent may open payment"); }
+    };
+    worker.process(work);
+    assertEquals(State.AWAITING_PAYMENT, work.state); assertEquals(0, transitions.payments);
+    assertEquals(0, adapter.settlements);
+  }
+
+  @Test
   public void anotherProviderFollowsItsOwnPathAndPaymentWaitsForAcceptance() {
     var biledo = new Adapter("BILEDO");
     var other = new Adapter("OTHER_PROVIDER");
@@ -347,6 +362,7 @@ public class ExternalCheckoutTest {
   }
 
   private static class Transitions extends ExternalCheckoutTransactions {
+    @Override public boolean belongsToPurchase(long id) { return false; }
     int payments;
     List<ExternalTicketAdapter.IssuedTicket> tickets;
 

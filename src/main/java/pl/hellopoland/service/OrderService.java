@@ -83,6 +83,17 @@ public class OrderService extends ServiceSuperclass {
 
 
   public Order create(OrderIRO iro) {
+    return createInternal(iro, true);
+  }
+
+  public Order prepareForPurchase(OrderIRO iro, UUID purchaseId) {
+    if (purchaseId == null) throw new IllegalArgumentException("Missing purchase");
+    Order order = createInternal(iro, false);
+    order.setPurchaseId(purchaseId);
+    return order;
+  }
+
+  private Order createInternal(OrderIRO iro, boolean reserveAndPay) {
     if (iro != null && iro.entries != null
         && iro.entries.stream().anyMatch(entry -> entry != null && entry.ticketRef != null)) {
       throw new ConflictingException("Bilety zewnętrzne wymagają oddzielnego zamówienia.");
@@ -104,6 +115,10 @@ public class OrderService extends ServiceSuperclass {
             .collect(groupingBy(oeIRO -> oeIRO.id)).keySet();
     HelloTicket hpt = new HelloTicket(getPortal("Hello Ticket Cloud").getUrl());
     List<TicketDefinitionDTO> tds = hpt.getTicketDefinitionsMarket(atnaIds);
+    if (!reserveAndPay && (tds == null || !tds.stream().map(t -> t.atnaId)
+        .collect(Collectors.toSet()).equals(atnaIds))) {
+      throw new ConflictingException("Nie wszystkie bilety są dostępne w HelloTicket.");
+    }
 
     throwIfExpiredTickets(iro,tds);
 
@@ -113,7 +128,8 @@ public class OrderService extends ServiceSuperclass {
       OrderSightEntry ose = new OrderSightEntry();
       ose.setOrder(o);
       SightEvent sightEvent = seService.getByHptId(entry.getKey());
-      if (!sightEvent.isAccessible()) {
+      if (!sightEvent.isAccessible() || sightEvent.getTicketProviderCode() != null
+          && !TicketProvider.HELLOTICKET.equals(sightEvent.getTicketProviderCode())) {
         throw new ConflictingException("Sight Event is not accessible.");
       }
       ose.setSightEvent(sightEvent);
@@ -164,6 +180,7 @@ public class OrderService extends ServiceSuperclass {
     }
     em.flush();
     promotionCodeService.attachReservationToOrder(iro.promotionReservationToken, o);
+    if (!reserveAndPay) return o;
     try {
       placeInExternalAPI(o);
     } catch (Exception e) {
@@ -245,11 +262,37 @@ public class OrderService extends ServiceSuperclass {
       throw new ConflictingException("Testowe zamówienie wymaga sandboxa TPay.");
     }
     Order order = em.find(Order.class, orderId);
-    if (order == null || !order.usesExternalTicketProvider() || order.getStatus() != Status.NEW
+    if (order == null || order.getPurchaseId() != null || !order.usesExternalTicketProvider() || order.getStatus() != Status.NEW
         || order.getTPayPaymentId() != null) {
       throw new ConflictingException("Nie można rozpocząć płatności dla tego zamówienia.");
     }
     return createPayment(order);
+  }
+
+  public int purchaseTotal(long orderId) {
+    long total = em.createQuery("from OrderEntry e where e.dateEntry.sightEntry.order.id = :id", OrderEntry.class)
+        .setParameter("id", orderId).getResultList().stream()
+        .mapToLong(e -> Math.multiplyExact((long) e.getRealPrice(), e.getQuantity())).reduce(0L, Math::addExact);
+    return Math.toIntExact(total);
+  }
+
+  public java.time.Instant reservePurchaseChild(long orderId) {
+    Order order = em.find(Order.class, orderId, LockModeType.PESSIMISTIC_WRITE);
+    if (order == null || order.getPurchaseId() == null || order.usesExternalTicketProvider()
+        || order.getStatus() != Status.NEW) throw new IllegalStateException("Invalid purchase child");
+    java.time.Instant started = java.time.Instant.now();
+    placeInExternalAPI(order);
+    return started;
+  }
+
+  public void fulfilPurchaseChild(long orderId) {
+    Order order = em.find(Order.class, orderId, LockModeType.PESSIMISTIC_WRITE);
+    if (order == null || order.getPurchaseId() == null || order.usesExternalTicketProvider()) {
+      throw new IllegalStateException("Invalid purchase child");
+    }
+    if (order.getStatus() == Status.CONFIRMED) return;
+    if (order.getStatus() != Status.NEW) throw new ConflictingException("Stan części zakupu wymaga sprawdzenia.");
+    confirm(order);
   }
 
   private void writeSomeLogs(OrderIRO iro) {
@@ -513,10 +556,23 @@ public class OrderService extends ServiceSuperclass {
   }
 
   public void confirm(Order order) {
+    if (order.getPurchaseId() != null) {
+      var purchase = em.find(pl.hellopoland.purchases.Purchase.class, order.getPurchaseId());
+      if (purchase == null || !purchase.paymentAccepted()) throw new ConflictingException("Zakup nie jest opłacony.");
+    }
     if (order.usesExternalTicketProvider()) {
       throw new ConflictingException("Bilety musi potwierdzić dostawca zewnętrzny.");
     }
     confirmInExternalAPI(order);
+    if (order.getPurchaseId() != null) {
+      var codes = new HashSet<String>();
+      for (OrderEntry entry : gatherOrderEntries(order.getEntries())) {
+        if (entry.getNumbers() == null || entry.getNumbers().size() != entry.getQuantity()
+            || entry.getNumbers().stream().anyMatch(code -> code == null || code.isBlank() || !codes.add(code))) {
+          throw new IllegalStateException("HelloTicket did not confirm every ticket");
+        }
+      }
+    }
     promotionCodeService.markOrderPromotionsAsUsed(order);
     order.setStatus(Status.CONFIRMED);
   }
@@ -678,6 +734,7 @@ public class OrderService extends ServiceSuperclass {
     Order order = findByHash(hash);
     // Serialize callbacks and read the latest committed status after acquiring the lock.
     em.refresh(order, LockModeType.PESSIMISTIC_WRITE);
+    if (order.getPurchaseId() != null) return false; // Shared purchases accept only their own signed callback.
     if (order.getTPayPaymentStatement() == null
         || !order.getTPayPaymentStatement().equals(ackMap.get("tr_id"))) {
       logger.log(Logger.Level.WARNING, "Rejected TPay notification: transaction mismatch; orderId=" + order.getId());

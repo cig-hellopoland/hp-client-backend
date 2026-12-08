@@ -41,6 +41,11 @@
       private String tPayPaymentStatement;
       @Column(name = "ticket_provider_code", length = 48)
       private String ticketProviderCode;
+      @Column(name = "purchase_id")
+      private UUID purchaseId;
+
+      public UUID getPurchaseId() { return purchaseId; }
+      public void setPurchaseId(UUID value) { purchaseId = value; }
 
       public String getTicketProviderCode() {
         return ticketProviderCode;

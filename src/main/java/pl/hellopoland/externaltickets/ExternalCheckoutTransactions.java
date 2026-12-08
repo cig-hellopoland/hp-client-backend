@@ -38,6 +38,15 @@ public class ExternalCheckoutTransactions extends ServiceSuperclass {
   ExternalTicketAdapters adapters;
 
   public CheckoutView start(ExternalCheckoutRequest request) {
+    return start(request, null);
+  }
+
+  public CheckoutView startForPurchase(ExternalCheckoutRequest request, java.util.UUID purchaseId) {
+    if (purchaseId == null) throw new IllegalArgumentException("Missing purchase");
+    return start(request, purchaseId);
+  }
+
+  private CheckoutView start(ExternalCheckoutRequest request, java.util.UUID purchaseId) {
     if (!validRequest(request)) {
       throw new ConflictingException("Wybierz bilet i podaj poprawne dane kupującego.");
     }
@@ -52,7 +61,8 @@ public class ExternalCheckoutTransactions extends ServiceSuperclass {
     if (previous.isPresent()) {
       var checkout = previous.get();
       var order = em.find(Order.class, checkout.orderId);
-      if (!checkout.optionId.equals(request.ticketRef) || checkout.quantity != request.quantity
+      if (!Objects.equals(order.getPurchaseId(), purchaseId)
+          || !checkout.optionId.equals(request.ticketRef) || checkout.quantity != request.quantity
           || !ExternalPurchaseData.fromJson(checkout.purchaseData).json().equals(purchase.json())
           || checkout.retailTotalMinor != (long) request.priceMinor * request.quantity
           || !Objects.equals(order.getDetails().getEmail(), request.details.getEmail())
@@ -89,6 +99,7 @@ public class ExternalCheckoutTransactions extends ServiceSuperclass {
     request.details.setPlatform(OrderDetails.Platform.WEB);
     order.setDetails(request.details);
     order.setTicketProviderCode(option.selection.providerCode);
+    order.setPurchaseId(purchaseId);
     em.persist(order);
 
     var offerEntry = new OrderSightEntry();
@@ -147,6 +158,33 @@ public class ExternalCheckoutTransactions extends ServiceSuperclass {
     return view(order, checkout);
   }
 
+  public boolean belongsToPurchase(long orderId) {
+    Order order = em.find(Order.class, orderId);
+    return order != null && order.getPurchaseId() != null;
+  }
+
+  public PurchasePartView purchasePart(long orderId) {
+    var checkout = em.find(ExternalCheckout.class, orderId);
+    if (checkout == null) throw new ResourceNotFoundException();
+    return new PurchasePartView(checkout.selection.providerCode, checkout.selection.environment,
+        checkout.state.name(), checkout.retailTotalMinor, checkout.reservationExpiresAt, checkout.reviewReason);
+  }
+
+  public record PurchasePartView(String provider, String environment, String state, int totalMinor,
+                                 Instant expiresAt, String reviewReason) {}
+
+  public Instant recheckPurchaseReservation(long orderId) {
+    var checkout = em.find(ExternalCheckout.class, orderId);
+    if (checkout == null || !belongsToPurchase(orderId) || checkout.state != State.AWAITING_PAYMENT)
+      throw new IllegalStateException("Supplier reservation is not ready");
+    var reservation = adapters.find(checkout.selection.providerCode)
+        .filter(a -> a.canSell(checkout.selection.environment)).orElseThrow().inspect(checkout.providerOrderRef);
+    if (reservation.state() != ExternalTicketAdapter.State.ACCEPTED || reservation.total() == null
+        || checkout.providerTotal == null || checkout.providerTotal.compareTo(reservation.total()) != 0
+        || reservation.expiresAt() == null) throw new IllegalStateException("Supplier reservation changed");
+    return reservation.expiresAt();
+  }
+
   public String statusIfExternal(String hash) {
     return em.createQuery("""
         select c.state from ExternalCheckout c, Order o
@@ -187,6 +225,10 @@ public class ExternalCheckoutTransactions extends ServiceSuperclass {
         .setParameter("hash", hash).setLockMode(LockModeType.PESSIMISTIC_WRITE)
         .getResultList().stream().findFirst().orElseThrow(ResourceNotFoundException::new);
     var checkout = em.find(ExternalCheckout.class, order.getId(), LockModeType.PESSIMISTIC_WRITE);
+    if (order.getPurchaseId() != null) {
+      var parent = em.find(pl.hellopoland.purchases.Purchase.class, order.getPurchaseId());
+      if (parent == null || !parent.paymentAccepted()) throw new ConflictingException("Wpłata wspólnego zakupu wymaga wyjaśnienia.");
+    }
     if (checkout == null || checkout.state != State.REVIEW
         || !Objects.equals(order.getTicketProviderCode(), checkout.selection.providerCode)
         || (checkout.processing && checkout.nextCheckAt.isAfter(Instant.now()))

@@ -142,10 +142,10 @@ public class TPayClient extends ServiceSuperclass {
     String transactionUrl = apiUrl + "/transactions";
     CreateTransaction requestJson = prepareRequestJson(description, hash, ackUrl, totalPrice, email, name, widget);
     String requestJsonString = om.writeValueAsString(requestJson);
-    logger.log(System.Logger.Level.INFO, "TPAY /transactions request=" + requestJsonString);
 
       HttpRequest request = HttpRequest.newBuilder()
         .uri(URI.create(transactionUrl))
+        .timeout(java.time.Duration.ofSeconds(25))
         .POST(HttpRequest.BodyPublishers.ofString(requestJsonString))
         .header("Content-Type", "application/json")
         .header("Authorization", "Bearer " + accessToken)
@@ -155,10 +155,9 @@ public class TPayClient extends ServiceSuperclass {
       String body = response.body();
 
       logger.log(System.Logger.Level.INFO, "TPAY /transactions status=" + sc);
-      logger.log(System.Logger.Level.INFO, "TPAY /transactions body=" + body);
 
       if (sc < 200 || sc >= 300) {
-          throw new RuntimeException("TPAY /transactions failed; status=" + sc + "; body=" + body);
+          throw new RuntimeException("TPAY /transactions failed; status=" + sc);
       }
 
       return om.readValue(body, TransactionCreated.class);
@@ -207,6 +206,7 @@ public class TPayClient extends ServiceSuperclass {
 
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(tokenEndpoint))
+                .timeout(java.time.Duration.ofSeconds(20))
                 .POST(HttpRequest.BodyPublishers.noBody())
                 .header("Authorization", "Basic " + basic)
                 .build();
@@ -214,6 +214,10 @@ public class TPayClient extends ServiceSuperclass {
         HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
 
         System.out.println("TPAY /oauth/auth status=" + response.statusCode());
+
+        if (response.statusCode() < 200 || response.statusCode() >= 300) {
+            throw new IOException("TPAY oauth failed; status=" + response.statusCode());
+        }
 
         JsonNode responseJson = om.readTree(response.body());
         JsonNode token = responseJson.get("access_token");

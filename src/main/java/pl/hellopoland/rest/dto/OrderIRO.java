@@ -18,5 +18,7 @@ public class OrderIRO {
     public Integer quantity;
     public String partnerAffiliateCode;
     public Integer price;
+    public java.util.List<String> selectedPlaces;
+    public java.util.Map<String, String> acceptedRegulations;
   }
 }

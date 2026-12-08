@@ -117,6 +117,10 @@ public class ExternalCheckoutWorker {
       transition(work, State.REVIEW);
       return;
     }
+    if (transactions.belongsToPurchase(work.orderId)) {
+      transactions.complete(work, State.AWAITING_PAYMENT, null, null, reservation.expiresAt(), null, null);
+      return;
+    }
     var payment = orders.openPaymentForExternalOrder(work.orderId, "sandbox".equals(work.selection.environment));
     if (payment == null || payment.transactionId == null || payment.title == null
         || payment.transactionPaymentUrl == null) {

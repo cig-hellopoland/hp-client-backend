@@ -69,7 +69,19 @@ public class ExternalRefundTransactions extends ServiceSuperclass {
   public Work claim(UUID id, String hash, boolean manual) {
     var refund = em.find(ExternalTicketRefund.class, id);
     if (refund == null) throw new ResourceNotFoundException();
-    var order = em.find(Order.class, refund.orderId, LockModeType.PESSIMISTIC_WRITE);
+    var order = em.find(Order.class, refund.orderId);
+    if (order.getPurchaseId() != null) {
+      // Parts share a TPay transaction: serialize refund writes across the entire purchase.
+      var parent = em.find(pl.hellopoland.purchases.Purchase.class, order.getPurchaseId(), LockModeType.PESSIMISTIC_WRITE);
+      if (parent == null || !parent.paymentAccepted()) return null;
+      Long busy = em.createQuery("""
+          select count(r) from ExternalTicketRefund r, Order o
+          where r.orderId = o.id and o.purchaseId = :purchase and r.id <> :id
+          and (r.processing = true or (r.paymentAttempted = true and r.paymentRef is null))
+          """, Long.class).setParameter("purchase", order.getPurchaseId()).setParameter("id", id).getSingleResult();
+      if (busy > 0) return null;
+    }
+    em.refresh(order, LockModeType.PESSIMISTIC_WRITE);
     em.refresh(refund, LockModeType.PESSIMISTIC_WRITE);
     if (hash != null && !hash.equals(order.getHash())) throw new ResourceNotFoundException();
     if (refund.processing && refund.nextCheckAt.isAfter(Instant.now())) return null;
@@ -114,6 +126,12 @@ public class ExternalRefundTransactions extends ServiceSuperclass {
     refund.state = state;
     refund.nextCheckAt = Instant.ofEpochSecond((Instant.now().getEpochSecond() / 600 + 1) * 600);
     if (paymentRef != null) {
+      if (order.getPurchaseId() != null && em.createQuery(
+          "select count(r) from ExternalTicketRefund r where r.paymentRef = :ref and r.id <> :id", Long.class)
+          .setParameter("ref", paymentRef).setParameter("id", refund.id).getSingleResult() > 0) {
+        refund.state = "REVIEW";
+        return;
+      }
       refund.paymentRef = paymentRef;
       refund.paymentAttempted = true;
     }

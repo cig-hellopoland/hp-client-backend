@@ -24,6 +24,8 @@ public class MarketOrderRestService {
   ExternalCheckoutTransactions externalCheckout;
   @Inject
   ExternalOfferOptions externalOptions;
+  @Inject
+  pl.hellopoland.purchases.PurchaseService purchases;
 
   @GET
   @Path("/external-options/{ticketRef}")
@@ -54,6 +56,13 @@ public class MarketOrderRestService {
   @GET
   @Path("/status/{hash}")
   public Response checkStatus(@PathParam("hash") String hash) {
+    var purchase = purchases.status(hash);
+    if (purchase != null) {
+      String state = purchase.checkoutStatus().equals("ISSUED") ? "CONFIRMED"
+          : purchase.checkoutStatus().equals("REVIEW") ? "PROBLEM" : "NEW";
+      return Response.ok(java.util.Map.of("order_status", state, "sharedPurchase", purchase))
+          .header("Cache-Control", "no-store").build();
+    }
     var response = Json.createObjectBuilder().add("order_status", service.checkStatus(hash).name());
     String external = externalCheckout.statusIfExternal(hash);
     if (external != null) {

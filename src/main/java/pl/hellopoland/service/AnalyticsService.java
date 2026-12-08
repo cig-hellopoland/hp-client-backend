@@ -240,6 +240,9 @@ public class AnalyticsService extends ServiceSuperclass {
         var orders = getOrdersInCurrentUserHelpdeskScope(fromDate, toDate, partnerId);
         var metadata = salesProviders.details(orders.stream().map(OrderEntry::getId).filter(Objects::nonNull).toList());
         Map<Long, Integer> orderValues = new HashMap<>();
+        // A purchase reference grants access to the customer's aggregate status, including other partners.
+        boolean showPurchaseReference = ctx != null && (ctx.isCallerInRole("root")
+            || ctx.isCallerInRole("admin") || ctx.isCallerInRole("helpdesk_support"));
 
         return orders.stream()
                 .map(oe -> {
@@ -273,6 +276,8 @@ public class AnalyticsService extends ServiceSuperclass {
                                     .stream().mapToInt(OrderSightEntry::getSum).sum())
                     );
                     row.orderEntryId = oe.getId();
+                    row.purchaseHash = !showPurchaseReference || order.getPurchaseId() == null
+                        ? null : order.getPurchaseId().toString();
                     row.entryValue = oe.getSum();
                     var source = oe.getId() == null ? null : metadata.get(oe.getId());
                     // Unmarked orders without an external checkout use the original legacy HT route.
