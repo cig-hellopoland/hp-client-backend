@@ -32,6 +32,12 @@ w tym pliku. Zmiany przygotowywane do następnego wydania zapisujemy w sekcji
 
 - Raport ostatniej sprzedaży Helpdesku zwraca nazwę biletu i liczbę biletów z pozycji zamówienia.
 
+## 2.0.20.41 — 2026-12-09
+
+- Dostosowano raporty sprzedaży Helpdesku, eksporty CSV i metadane API partnera do zakupów nadrzędnych oraz historycznych zamówień. Stały klucz pozwala policzyć jeden zakup niezależnie od liczby zamówień dostawców; kwoty pochodzą ze snapshotów `shared_purchase` i `shared_purchase_part`.
+- Rozdzielono wartość pozycji, wartość zamówienia dostawcy i zarejestrowaną wpłatę za cały zakup. Kwoty zakupu i wpłaty w eksporcie serwerowym pojawiają się raz na zakup; brak historycznej kwoty wpłaty jest jawny. Ograniczony raport nie ujawnia kwot innych partnerów ani odnośnika do całego koszyka.
+- Raport okresowy przypisuje części do daty utworzenia zakupu nadrzędnego i zachowuje daty wejścia w raporcie dnia wydarzenia. Bez nowej migracji; wymagana wcześniejsza `add_shared_purchase.sql`. Szczegóły: `docs/2026-12-09-raporty-wspolnego-zakupu.md`.
+
 ## 2.0.20.40 — 2026-12-08
 
 - Dodano wspólny zakup HP: jedna transakcja TPay na całość koszyka, a po zweryfikowanej wpłacie realizacja rezerwacji HT oraz dostawców zewnętrznych przez ich adaptery. Zamówienia składowe przechowują wartość biletów, bez osobnych płatności.

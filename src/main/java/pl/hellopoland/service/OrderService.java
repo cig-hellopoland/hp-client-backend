@@ -595,9 +595,11 @@ public class OrderService extends ServiceSuperclass {
       return getOrderForSightEventInDate(fromDate, partner);
     }
     String query = "from OrderEntry oe join oe.dateEntry.sightEntry.order o "
-        + "where (:fromDate <= o.date and :toDate > o.date) "
+        + "left join Purchase p on p.id = o.purchaseId "
+        + "where ((o.purchaseId is null and :fromDate <= o.date and :toDate > o.date) "
+        + "or (o.purchaseId is not null and :purchaseFrom <= p.createdAt and :purchaseTo > p.createdAt)) "
         + (partner != null ? "and oe.dateEntry.sightEntry.sightEvent.partner =:partner " : "")
-        + "order by o.date asc, o.id asc";
+        + "order by coalesce(p.createdAt,o.date) asc, o.id asc";
     return getOrderEntries(query, fromDate, toDate, partner);
   }
 
@@ -613,9 +615,13 @@ public class OrderService extends ServiceSuperclass {
   @SuppressWarnings("deprecation")
   private List<OrderEntry> getOrderEntries(String query, Date fromDate, Date toDate,
       Partner partner) {
+    toDate = new Date(toDate.getTime());
     toDate.setDate(toDate.getDate() + 1);
     TypedQuery<OrderEntry> tQuery = em.createQuery(query, OrderEntry.class)
         .setParameter("fromDate", fromDate).setParameter("toDate", toDate);
+    if (query.contains(":purchaseFrom")) {
+      tQuery.setParameter("purchaseFrom",fromDate.toInstant()).setParameter("purchaseTo",toDate.toInstant());
+    }
     if (partner != null) {
       tQuery.setParameter("partner", partner);
     }

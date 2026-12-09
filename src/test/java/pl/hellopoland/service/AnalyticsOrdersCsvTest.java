@@ -75,6 +75,9 @@ public class AnalyticsOrdersCsvTest {
       @Override
       public User getLoggedUser() { return user; }
     };
+    service.salesPurchases = new SalesPurchaseData() {
+      @Override public java.util.Map<Long,Details> details(java.util.Collection<Long> ids) { return java.util.Map.of(); }
+    };
     service.orderService = new OrderService() {
       @Override
       public List<OrderEntry> getOrdersInDateRange(Date from, Date to, Partner scopedPartner) {
@@ -96,7 +99,7 @@ public class AnalyticsOrdersCsvTest {
 
     assertEquals(7, lines.size());
     String[] header = lines.get(0).split(";", -1);
-    assertEquals(partnerReport ? 12 : 20, header.length);
+    assertEquals(partnerReport ? 21 : 29, header.length);
     assertArrayEquals(new String[] {"NR ZAMÓWIENIA", "DATA ZAKUPU", "DATA WYDARZENIA",
         "NAZWA OFERTY", "NAZWA BILETU", "NAZWA UŻYTKOWNIKA", "ADRES EMAIL",
         "CENA BRUTTO BILETU", "PROMOCJA", "LICZBA SPRZEDANYCH BILETÓW",
@@ -105,7 +108,7 @@ public class AnalyticsOrdersCsvTest {
     if (!partnerReport) {
       assertArrayEquals(new String[] {"ID PARTNERA HP", "NAZWA PARTNERA", "AFILIACJA",
           "PROWIZJA", "TELEFON", "PLATFORMA", "ZALOGOWANY", "FAKTURA"},
-          java.util.Arrays.copyOfRange(header, 12, header.length));
+          java.util.Arrays.copyOfRange(header, 12, 20));
     }
     String[] labels = {"Potwierdzone", "Anulowane", "Anulowane", "Nowe", "Problem", "Nieznany"};
     for (int i = 0; i < entries.size(); i++) {
@@ -150,6 +153,9 @@ public class AnalyticsOrdersCsvTest {
     for (int i = 0; i < entries.size(); i++) entries.get(i).setId((long) i + 1);
     AnalyticsService service = new AnalyticsService() {
       @Override public User getLoggedUser() { return null; }
+    };
+    service.salesPurchases = new SalesPurchaseData() {
+      @Override public java.util.Map<Long,Details> details(java.util.Collection<Long> ids) { return java.util.Map.of(); }
     };
     service.orderService = new OrderService() {
       @Override public List<OrderEntry> getOrdersInDateRange(Date from, Date to, Partner scopedPartner) {

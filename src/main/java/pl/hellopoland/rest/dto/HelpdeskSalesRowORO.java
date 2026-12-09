@@ -2,7 +2,7 @@ package pl.hellopoland.rest.dto;
 
 import java.util.Date;
 
-public class HelpdeskSalesRowORO {
+public class HelpdeskSalesRowORO extends SalesPurchaseFields {
 
   public Long bookingId;
   public Date purchaseDate;
@@ -11,7 +11,6 @@ public class HelpdeskSalesRowORO {
   public String customerEmail;
   public String status;
   public String hash;
-  public String purchaseHash;
   public String sightEventName;
   public String objectName;
   public Integer ticketPrice;

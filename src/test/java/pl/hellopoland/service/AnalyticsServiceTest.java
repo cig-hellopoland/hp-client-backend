@@ -109,6 +109,9 @@ public class AnalyticsServiceTest {
         return java.util.Map.of();
       }
     };
+    reportService.salesPurchases = new SalesPurchaseData() {
+      @Override public java.util.Map<Long,Details> details(java.util.Collection<Long> ids) { return java.util.Map.of(); }
+    };
 
     return reportService.getSales(new Date(), new Date(), null);
   }

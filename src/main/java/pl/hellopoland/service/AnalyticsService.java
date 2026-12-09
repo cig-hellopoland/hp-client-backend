@@ -7,7 +7,7 @@ import pl.hellopoland.bo.OrderDetails.Platform;
 import jakarta.ejb.LocalBean;
 import jakarta.ejb.Stateless;
 import jakarta.inject.Inject;
-import pl.hellopoland.dto.SalesRowDTO;
+import pl.hellopoland.rest.dto.PurchaseSalesRowDTO;
 import pl.hellopoland.rest.dto.HelpdeskSalesRowORO;
 
 import java.io.File;
@@ -47,6 +47,7 @@ public class AnalyticsService extends ServiceSuperclass {
   @Inject
   FileDescriptorService fileDescriptorService;
   @Inject SalesProviderData salesProviders;
+  @Inject SalesPurchaseData salesPurchases;
 
   public File getOrdersCsvFile(Date fromDate, Date toDate) {
     return getOrdersCsvFile(fromDate, toDate, false);
@@ -65,10 +66,20 @@ public class AnalyticsService extends ServiceSuperclass {
         "ADRES EMAIL", "CENA BRUTTO BILETU", "PROMOCJA", "LICZBA SPRZEDANYCH BILETÓW",
         "WARTOŚĆ SPRZEDANYCH BILETÓW", "STATUS ZAMÓWIENIA",
         "ID PARTNERA HP", "NAZWA PARTNERA", "AFILIACJA", "PROWIZJA", "TELEFON",
-        "PLATFORMA", "ZALOGOWANY", "FAKTURA");
+        "PLATFORMA", "ZALOGOWANY", "FAKTURA",
+        "KLUCZ ZAKUPU", "TRYB ZAKUPU", "WSPÓLNY ZAKUP HP", "STATUS ZAKUPU",
+        "WARTOŚĆ CAŁEGO ZAKUPU HP (RAZ)", "WPŁATA CAŁEGO ZAKUPU HP (RAZ)",
+        "STATUS WPŁATY", "DATA WPŁATY", "ZAKRES DANYCH WPŁATY");
 
     var orders = getOrdersInCurrentUserHelpdeskScope(fromDate, toDate, null);
     Set<Long> promotionalEntryIds = getPromotionalEntryIds(orders);
+    var purchases = salesPurchases.details(orders.stream().map(e -> e.getDateEntry().getSightEntry().getOrder().getId()).toList());
+    boolean fullScope = !partnerReport && fullPurchaseScope(null);
+    Set<String> seenPurchases = new HashSet<>();
+    Map<Order,Integer> totals = new HashMap<>();
+    for (OrderEntry entry : orders) totals.merge(entry.getDateEntry().getSightEntry().getOrder(),entry.getSum(),Math::addExact);
+    totals.replaceAll((order,visibleTotal) -> order.getEntries() == null || order.getEntries().isEmpty()
+        ? visibleTotal : order.getEntries().stream().mapToInt(OrderSightEntry::getSum).sum());
     for (OrderEntry oe : orders) {
       OrderDateEntry dateEntry = oe.getDateEntry();
       OrderSightEntry sightEntry = dateEntry.getSightEntry();
@@ -79,12 +90,19 @@ public class AnalyticsService extends ServiceSuperclass {
       BigDecimal commissionPercent = partner.getCommission();
       Platform platform = oDetails.getPlatform();
       BigDecimal commission = calculateCommission(commissionPercent, oe);
+      var source = order.getId() == null ? null : purchases.get(order.getId());
+      Integer orderTotal = order.getPurchaseId() != null && source != null && source.partTotalMinor() != null
+          ? source.partTotalMinor() : totals.get(order);
+      var purchase = SalesPurchaseData.fields(order,source,orderTotal,fullScope);
+      boolean firstPurchaseRow = seenPurchases.add(purchase.purchaseKey);
+      Date purchaseDate = order.getPurchaseId() != null && source != null && source.createdAt() != null
+          ? Date.from(source.createdAt()) : order.getDate();
 
       writeOrdersCsvRow(
           csvFile.toPath(),
           partnerReport,
           order.getHash(),
-          DATE_FORMATER.format(order.getDate()),
+          DATE_FORMATER.format(purchaseDate),
           DATE_FORMATER.format(dateEntry.getDate()),
           sightEvent.getName(),
           oe.getName(),
@@ -102,16 +120,28 @@ public class AnalyticsService extends ServiceSuperclass {
           oDetails.getPhone(),
           platform != null ? platform.name() : Platform.UNKNOWN.name(),
           String.valueOf(oDetails.isUserLogged()),
-          String.valueOf(Boolean.TRUE.equals(oDetails.getInvoice()))
+          String.valueOf(Boolean.TRUE.equals(oDetails.getInvoice())),
+          purchase.purchaseKey, purchase.purchaseType, empty(purchase.purchaseHash), empty(purchase.purchaseState),
+          firstPurchaseRow ? formatNullableAmount(purchase.purchaseTotalMinor) : "",
+          firstPurchaseRow ? formatNullableAmount(purchase.purchasePaidMinor) : "",
+          purchase.paymentState, purchase.purchasePaidAt == null ? "" : DATE_FORMATER.format(purchase.purchasePaidAt),
+          purchase.paymentScope
       );
     }
     return csvFile;
   }
 
   private void writeOrdersCsvRow(Path path, boolean partnerReport, String... values) {
-    // The first 12 columns are shared; Helpdesk retains its extra fields at the end.
-    writeCsvRow(path, partnerReport ? Arrays.copyOf(values, 12) : values);
+    // Keep the 12 historical partner columns and append only the public/scoped purchase fields.
+    if (!partnerReport) { writeCsvRow(path,values); return; }
+    var selected = new String[12 + values.length - 20];
+    System.arraycopy(values,0,selected,0,12);
+    System.arraycopy(values,20,selected,12,values.length-20);
+    writeCsvRow(path,selected);
   }
+
+  private static String empty(String value) { return value == null ? "" : value; }
+  private String formatNullableAmount(Integer value) { return value == null ? "" : formatTicketAmount(value); }
 
   private String formatTicketAmount(int amountInGrosze) {
     return BigDecimal.valueOf(amountInGrosze, 2).toPlainString().replace('.', ',');
@@ -183,6 +213,8 @@ public class AnalyticsService extends ServiceSuperclass {
     public Object getSales(Date fromDate, Date toDate) {
 
         var entries = getOrdersInCurrentUserHelpdeskScope(fromDate, toDate, null);
+        var purchases = salesPurchases.details(entries.stream().map(e -> e.getDateEntry().getSightEntry().getOrder().getId()).toList());
+        boolean fullScope = fullPurchaseScope(null);
 
         return entries.stream()
                 .collect(Collectors.groupingBy(oe -> {
@@ -202,9 +234,14 @@ public class AnalyticsService extends ServiceSuperclass {
                     OrderDetails oDetails = order.getDetails();
                     SightEvent sightEvent = sightEntry.getSightEvent();
 
-                    return new SalesRowDTO(
+                    var source = order.getId() == null ? null : purchases.get(order.getId());
+                    var purchase = SalesPurchaseData.fields(order,source,
+                        orderEntries.stream().mapToInt(OrderEntry::getSum).sum(),fullScope);
+                    Date purchaseDate = order.getPurchaseId() != null && source != null && source.createdAt() != null
+                        ? Date.from(source.createdAt()) : order.getDate();
+                    return new PurchaseSalesRowDTO(
                             order.getId(),
-                            order.getDate(),                          // data zakupu
+                            purchaseDate,
                             dateEntry.getDate(),                      // data wydarzenia
                             oDetails.getFirstName() + " " + oDetails.getLastName(),
                             oDetails.getEmail(),
@@ -214,7 +251,7 @@ public class AnalyticsService extends ServiceSuperclass {
                             sightEvent.getName(),                     // wydarzenie
                             sightEvent.getSight() != null
                                     ? sightEvent.getSight().getName()
-                                    : "-"                             // obiekt
+                                    : "-", purchase
                     );
                 })
                 .collect(Collectors.toList());
@@ -239,10 +276,13 @@ public class AnalyticsService extends ServiceSuperclass {
         }
         var orders = getOrdersInCurrentUserHelpdeskScope(fromDate, toDate, partnerId);
         var metadata = salesProviders.details(orders.stream().map(OrderEntry::getId).filter(Objects::nonNull).toList());
+        var purchases = salesPurchases.details(orders.stream().map(e -> e.getDateEntry().getSightEntry().getOrder().getId()).toList());
         Map<Long, Integer> orderValues = new HashMap<>();
+        Map<Long,Integer> scopedValues = new HashMap<>();
+        orders.forEach(e -> scopedValues.merge(e.getDateEntry().getSightEntry().getOrder().getId(),e.getSum(),Math::addExact));
+        boolean scopedReport = hasReportScope(partnerId);
         // A purchase reference grants access to the customer's aggregate status, including other partners.
-        boolean showPurchaseReference = ctx != null && (ctx.isCallerInRole("root")
-            || ctx.isCallerInRole("admin") || ctx.isCallerInRole("helpdesk_support"));
+        boolean showPurchaseReference = fullPurchaseScope(partnerId);
 
         return orders.stream()
                 .map(oe -> {
@@ -251,6 +291,13 @@ public class AnalyticsService extends ServiceSuperclass {
                     SightEvent sightEvent = sightEntry.getSightEvent();
                     Order order = sightEntry.getOrder();
                     OrderDetails details = order.getDetails();
+                    var purchase = order.getId() == null ? null : purchases.get(order.getId());
+                    Integer orderValue;
+                    if (scopedReport) orderValue = scopedValues.get(order.getId());
+                    else if (order.getPurchaseId() != null && purchase != null && purchase.partTotalMinor() != null)
+                        orderValue = purchase.partTotalMinor();
+                    else orderValue = orderValues.computeIfAbsent(order.getId(), id -> order.getEntries()
+                        .stream().mapToInt(OrderSightEntry::getSum).sum());
 
                     String customerName = null;
                     if (details != null) {
@@ -272,12 +319,12 @@ public class AnalyticsService extends ServiceSuperclass {
                             oe.getRealPrice(),
                             oe.getName(),
                             oe.getQuantity(),
-                            orderValues.computeIfAbsent(order.getId(), id -> order.getEntries()
-                                    .stream().mapToInt(OrderSightEntry::getSum).sum())
+                            orderValue
                     );
                     row.orderEntryId = oe.getId();
-                    row.purchaseHash = !showPurchaseReference || order.getPurchaseId() == null
-                        ? null : order.getPurchaseId().toString();
+                    SalesPurchaseData.copy(row,SalesPurchaseData.fields(order,purchase,row.orderValue,showPurchaseReference));
+                    if (order.getPurchaseId() != null && purchase != null && purchase.createdAt() != null)
+                        row.purchaseDate = Date.from(purchase.createdAt());
                     row.entryValue = oe.getSum();
                     var source = oe.getId() == null ? null : metadata.get(oe.getId());
                     // Unmarked orders without an external checkout use the original legacy HT route.
@@ -303,6 +350,22 @@ public class AnalyticsService extends ServiceSuperclass {
                 .filter(row -> !issuedOnly || (TicketProvider.HELLOTICKET.equals(row.ticketProviderCode)
                     ? "CONFIRMED".equals(row.status) : row.issuedTicketQuantity != null && row.issuedTicketQuantity > 0))
                 .collect(Collectors.toList());
+    }
+
+    private boolean fullPurchaseScope(Long partnerId) {
+        User user = getLoggedUser();
+        return partnerId == null && user != null && user.getPartner() == null
+            && (user.getAllowedHelpdeskPartners() == null || user.getAllowedHelpdeskPartners().isEmpty())
+            && (user.getAllowedHelpdeskSights() == null || user.getAllowedHelpdeskSights().isEmpty())
+            && (user.hasRole(UserRole.Role.ROOT) || user.hasRole(UserRole.Role.ADMIN)
+                || user.hasRole(UserRole.Role.HELPDESK_SUPPORT));
+    }
+
+    private boolean hasReportScope(Long partnerId) {
+        User user = getLoggedUser();
+        return partnerId != null || user != null && (user.getPartner() != null
+            || user.getAllowedHelpdeskPartners() != null && !user.getAllowedHelpdeskPartners().isEmpty()
+            || user.getAllowedHelpdeskSights() != null && !user.getAllowedHelpdeskSights().isEmpty());
     }
 
     private List<OrderEntry> getOrdersInCurrentUserHelpdeskScope(Date fromDate, Date toDate,

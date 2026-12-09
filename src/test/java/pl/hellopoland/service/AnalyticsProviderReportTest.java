@@ -25,6 +25,9 @@ public class AnalyticsProviderReportTest {
     service.orderService = new OrderService() {
       @Override public List<OrderEntry> getOrdersInDateRange(Date from, Date to, Partner partner) { return entries; }
     };
+    service.salesPurchases = new SalesPurchaseData() {
+      @Override public Map<Long,Details> details(Collection<Long> ids) { return Map.of(); }
+    };
     service.salesProviders = new SalesProviderData() {
       @Override public List<Provider> providers() { return List.of(new Provider("HELLOTICKET", "HelloTicket"),
           new Provider("BILEDO", "Biledo"), new Provider("NEXT", "Trzeci dostawca")); }
