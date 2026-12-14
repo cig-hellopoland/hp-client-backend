@@ -32,6 +32,55 @@ w tym pliku. Zmiany przygotowywane do następnego wydania zapisujemy w sekcji
 
 - Raport ostatniej sprzedaży Helpdesku zwraca nazwę biletu i liczbę biletów z pozycji zamówienia.
 
+## 2.0.20.53 — 2026-12-14
+
+- Dodałem wyszukiwanie i ponowną wysyłkę po ID zamówienia dostawcy z raportu Helpdesku. Wspólny zakup ograniczam do wskazanego zamówienia. Jeśli identyfikator pasuje do kilku zamówień, blokuję wysyłkę do czasu wyboru jednoznacznego numeru.
+
+## 2.0.20.52 — 2026-12-14
+
+- Dodałem podgląd zamówień po numerze HP, numerze lub tytule transakcji TPay, identyfikatorze zakupu HP i dotychczasowym identyfikatorze zamówienia. Przed wysyłką ponownie sprawdzam zakres dostępu, dopasowanie i stan wybranej części zakupu.
+
+## 2.0.20.51 — 2026-12-14
+
+- Podłączyłem obie akcje w „Ostatniej sprzedaży” Helpdesku do wysyłki wystawionych biletów zewnętrznych. Kopię na wskazany adres wysyłam bez zmiany danych kupującego i statusu jego dostawy. Zachowałem osobną obsługę HelloTicket i uprawnienia do biletów Biledo.
+
+## 2.0.20.50 — 2026-12-14
+
+- Dodałem do wiadomości z biletami zewnętrznymi karty z kodami QR, terminem, ceną, numerem transakcji i miejscem, jeśli jest przypisane. Przy ponowieniu z Helpdesku pokazuję tylko aktywne bilety. Zachowałem prywatny link do wydruku i tekstową wersję wiadomości.
+
+## 2.0.20.49 — 2026-12-14
+
+- Zastąpiłem ponowny zakup w HelloTicket przy starcie HP kontrolą numerów biletów zapisanych w HP. Dla potwierdzonych zamówień HT poza wspólnym zakupem z ostatnich pięciu godzin zgłaszam w logu identyfikatory wymagające sprawdzenia. Zachowałem wysyłkę biletów zewnętrznych z wersji 2.0.20.48.
+
+## 2.0.20.48 — 2026-12-14
+
+- Dla wystawionych biletów zewnętrznych i ich ponownej wysyłki z Helpdesku zachowałem kupującego jako odbiorcę. Skonfigurowaną skrzynkę testową dodaję jako ukrytą kopię. Pozostałe wiadomości, w tym powiadomienia o zwrotach, nadal podlegają przekierowaniu.
+
+## 2.0.20.47 — 2026-12-13
+
+- Skróciłem oczekiwanie na obsługę rezerwacji i otwarcie płatności. Dodałem pomiary czasu etapów i osobny powód TPAY_OAUTH_FAILED przed utworzeniem transakcji. Zachowałem blokady i brak automatycznego ponowienia niepewnych płatności.
+
+## 2.0.20.46 — 2026-12-13
+
+- Dostosowałem termin płatności HP do rezerwacji Biledo i części koszyka mieszanego. Domyślny zapas Biledo w sandboxie to 3 minuty. Przed otwarciem Tpay ponownie sprawdzam wszystkie rezerwacje i wymagam minimum 3 minut na płatność. Wcześniejszego terminu nie wydłużam. Bez migracji i bez zmian w sprzedaży przez sam HelloTicket.
+
+## 2.0.20.45 — 2026-12-13
+
+- Dodałem jawne uprawnienia EJB dla rozpoczęcia, ponownego odczytu i statusu wspólnego zakupu oraz obsługi powiadomienia po weryfikacji podpisu Tpay. Zadanie w tle korzysta z osobnej roli technicznej `purchase_worker`. Zachowałem wymagane role Helpdesku przy ręcznym odświeżaniu.
+
+## 2.0.20.44 — 2026-12-13
+
+- Dodałem postęp odczytu terminów i czas jego aktualizacji do istniejącej kolejki. Przy ponowieniu zeruję liczniki.
+- W imporcie okresowym Biledo odczytuję równolegle do trzech wejść w sandboxie, zachowując kolejność wyników i pojedynczy odczyt zasobów wspólnych. Przy HTTP 429 przerywam przebieg przed zapisem. Nie zmieniam schematu bazy.
+
+## 2.0.20.43 — 2026-12-13
+
+- Dodałem import ofert na okres dla powiązanego obiektu Biledo, grupowanie cen, kolejkę i harmonogram. Wymaga wcześniejszej migracji `add_biledo_period_import.sql`.
+
+## 2.0.20.42 — 2026-12-13
+
+- Przeniosłem z develop regułę wyszukiwarki dla kategorii 10. Polecana oferta musi spełniać również co najmniej jeden wybrany temat. Dodałem testy dla samej flagi, zwykłych kategorii i ich połączenia. Bez zmian bazy.
+
 ## 2.0.20.41 — 2026-12-09
 
 - Dostosowano raporty sprzedaży Helpdesku, eksporty CSV i metadane API partnera do zakupów nadrzędnych oraz historycznych zamówień. Stały klucz pozwala policzyć jeden zakup niezależnie od liczby zamówień dostawców; kwoty pochodzą ze snapshotów `shared_purchase` i `shared_purchase_part`.

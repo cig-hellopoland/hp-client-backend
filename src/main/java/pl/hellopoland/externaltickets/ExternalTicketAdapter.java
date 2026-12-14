@@ -14,6 +14,10 @@ public interface ExternalTicketAdapter {
 
   boolean canSell(String environment);
 
+  default java.util.function.Predicate<ExternalTicketSelection> availabilityCheck() {
+    return this::isAvailable;
+  }
+
   default boolean isAvailable(ExternalTicketSelection selection) {
     return quote(selection, 1).isPresent();
   }

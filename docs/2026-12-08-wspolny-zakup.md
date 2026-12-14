@@ -33,9 +33,9 @@ shared.checkout.helloticketHoldMinutes=40
 
 **Ostatnią wartość wpisuję dopiero po potwierdzeniu rzeczywistego czasu HT**, określanego w bazie HT przez `ticket.booked.timeToBuy` w minutach. Sam wpis w konfiguracji HP nie wydłuża rezerwacji HT. Ta zmiana nie ustawia ani nie migruje bazy HT. Bez jawnego, wystarczającego czasu HT backend odmawia przygotowania wspólnego koszyka z HT.
 
-Przed otwarciem płatności każda rezerwacja musi trwać co najmniej do końca okna płatności plus `marginMinutes`. Czas liczony jest od faktycznej rezerwacji; przygotowanie kolejnych części zużywa część tego czasu. Rekomendowane 40 minut rezerwacji pozostawia zapas przy 20 minutach płatności i 10 minutach marginesu.
+Od wersji 2.0.20.46 dla koszyków z Biledo obowiązuje [dynamiczny termin płatności HP](2026-12-13-dynamiczny-termin-platnosci.md). Każda rezerwacja musi trwać co najmniej do wyliczonego terminu plus zapas dla jej dostawcy. Dla HelloTicket nadal zalecam 40 minut rezerwacji przy 20 minutach płatności i 10 minutach marginesu.
 
-W Biledo używamy otrzymanego `Order.duedate`, a nie własnej deklaracji długości blokady. Publiczne OpenAPI sprawdzone 2026-12-08 nie dokumentuje ustawienia/wydłużenia TTL rezerwacji; `Cart.lifetime` jest wynikiem dostawcy. Jeśli rzeczywisty termin nie zapewnia wymaganego okna, zakup trafia do `REVIEW/RESERVATION_WINDOW_TOO_SHORT`, bez uruchomienia TPay. Czas 30–40 minut wymaga zapewnienia po stronie dostawcy.
+W Biledo używamy otrzymanego `Order.duedate`. W sandboxie domyślnie zostawiamy 3 minuty zapasu. Jeśli po odjęciu zapasu pozostają mniej niż 3 minuty na płatność, zakup trafia do `REVIEW/RESERVATION_WINDOW_TOO_SHORT` bez uruchomienia Tpay.
 
 Używamy istniejących danych `tpay.*` konta HP i istniejącej konfiguracji `biledo.*`. Sandbox dostawcy wymaga sandboxa TPay. Nie łączymy środowisk dostawców; adaptery używają nazw `sandbox` lub `production`. `base.url` musi być publicznym adresem HTTPS API; odbiór powiadomień oraz konfiguracja podpisów JWS muszą działać dla nowego endpointu. Nie pobieramy danych TPay dostawcy.
 

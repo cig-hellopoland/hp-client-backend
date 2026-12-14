@@ -25,7 +25,7 @@ public class BiledoCatalogClient {
   private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(8);
   private static final int PAGE_SIZE = 25;
 
-  private final HttpClient http = HttpClient.newBuilder()
+  private static final HttpClient http = HttpClient.newBuilder()
       .connectTimeout(Duration.ofSeconds(4))
       .followRedirects(HttpClient.Redirect.NEVER)
       .build();
@@ -141,17 +141,25 @@ public class BiledoCatalogClient {
   }
 
   JsonArray readAll(String path) {
+    return readAll(path, 100);
+  }
+
+  JsonArray readAll(String path, int size) {
     var result = Json.createArrayBuilder();
     int page = 1;
-    var seen = new java.util.HashSet<java.util.List<String>>();
+    var seen = new java.util.HashSet<String>();
     CatalogResponse response;
     do {
-      response = get(path + (path.contains("?") ? "&" : "?") + "limit=100&pageno=" + page);
+      response = get(path + (path.contains("?") ? "&" : "?") + "limit="+size+"&pageno=" + page);
       if (!(response.body() instanceof JsonArray items)) throw upstreamError("Invalid catalog list", 200);
-      var identifiers = items.getValuesAs(JsonObject.class).stream().map(item -> item.getString("uuid")).toList();
-      if (!seen.add(identifiers)) throw upstreamError("Repeated catalog page", 200);
+      for (JsonObject item : items.getValuesAs(JsonObject.class)) {
+        if (!seen.add(item.getString("uuid"))) throw upstreamError("Repeated catalog record", 200);
+      }
       items.forEach(result::add);
-      if (items.size() < 100 || (response.total() >= 0 && page * 100L >= response.total())) break;
+      if (response.total() >= 0 && (seen.size() > response.total() || items.isEmpty() && seen.size()<response.total()))
+        throw upstreamError("Incomplete catalog list", 200);
+      if (response.total() >= 0 ? seen.size()==response.total() : items.size()<size) break;
+      if (page>=1000) throw upstreamError("Catalog page limit", 200);
       page++;
     } while (true);
     return result.build();
@@ -291,7 +299,7 @@ public class BiledoCatalogClient {
 
   private CatalogUnavailable upstreamError(String operation, int status) {
     LOG.log(System.Logger.Level.WARNING, "Biledo: {0} (HTTP {1})", operation, status);
-    return new CatalogUnavailable(502, "Biledo nie udostępniło danych katalogu. Spróbuj ponownie.");
+    return new CatalogUnavailable(status == 429 ? 429 : 502, "Biledo nie udostępniło danych katalogu. Spróbuj ponownie.");
   }
 
   private record CatalogResponse(JsonValue body, long total) {}
@@ -319,6 +327,7 @@ public class BiledoCatalogClient {
     }
   }
 
+  @jakarta.ejb.ApplicationException(rollback = true)
   public static class CatalogUnavailable extends RuntimeException {
     private final int status;
 

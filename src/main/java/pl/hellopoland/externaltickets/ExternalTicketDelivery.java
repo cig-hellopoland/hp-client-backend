@@ -34,14 +34,28 @@ public class ExternalTicketDelivery extends ServiceSuperclass {
   }
 
   public Delivery prepareCopy(String hash) {
+    var checkout = issuedForCopy(hash);
+    checkout.deliveryAttemptedAt = Instant.now();
+    return prepare(checkout);
+  }
+
+  public Delivery prepareAddressCopy(String hash, String recipient) {
+    // A one-off copy must not consume the buyer's scheduled delivery or change its status.
+    var original = prepare(issuedForCopy(hash));
+    return new Delivery(original.orderId(), recipient, original.url(), "", original.transaction(),
+        original.unitPriceMinor(), original.sandbox(), original.document());
+  }
+
+  private ExternalCheckout issuedForCopy(String hash) {
     var checkout = em.createQuery("""
         select c from ExternalCheckout c, Order o
         where c.orderId = o.id and o.hash = :hash and c.state = :issued
+          and o.status = :confirmed and o.ticketProviderCode = c.selection.providerCode
         """, ExternalCheckout.class).setParameter("hash", hash).setParameter("issued", ISSUED)
+        .setParameter("confirmed", Order.Status.CONFIRMED)
         .setLockMode(LockModeType.PESSIMISTIC_WRITE).getResultList().stream().findFirst()
         .orElseThrow(ResourceNotFoundException::new);
-    checkout.deliveryAttemptedAt = Instant.now();
-    return prepare(checkout);
+    return checkout;
   }
 
   private Delivery prepare(ExternalCheckout checkout) {
@@ -50,8 +64,15 @@ public class ExternalTicketDelivery extends ServiceSuperclass {
     }
     var order = em.find(Order.class, checkout.orderId);
     String api = properties.getProperty("base.url").replaceAll("/+$", "");
-    return new Delivery(checkout.orderId, order.getDetails().getEmail(),
-        api + "/market/orders/external/tickets/" + checkout.deliveryToken);
+    var entry = em.find(OrderEntry.class, checkout.orderEntryId);
+    var buyer = order.getDetails();
+    var name = java.util.stream.Stream.of(buyer.getFirstName(), buyer.getLastName())
+        .filter(part -> part != null && !part.isBlank()).map(String::strip)
+        .collect(java.util.stream.Collectors.joining(" "));
+    return new Delivery(checkout.orderId, buyer.getEmail(),
+        api + "/market/orders/external/tickets/" + checkout.deliveryToken, name,
+        order.getTPayPaymentId(), entry.getUnitPrice(), "sandbox".equals(checkout.selection.environment),
+        document(checkout, entry));
   }
 
   public void delivered(long id) {
@@ -66,7 +87,10 @@ public class ExternalTicketDelivery extends ServiceSuperclass {
         from ExternalCheckout where deliveryToken = :token and state = :issued
         """, ExternalCheckout.class).setParameter("token", token).setParameter("issued", ISSUED)
         .getResultList().stream().findFirst().orElseThrow(ResourceNotFoundException::new);
-    var entry = em.find(OrderEntry.class, checkout.orderEntryId);
+    return document(checkout, em.find(OrderEntry.class, checkout.orderEntryId));
+  }
+
+  private TicketDocument document(ExternalCheckout checkout, OrderEntry entry) {
     var issued = em.createQuery("""
         from ExternalIssuedTicket t where t.orderId = :id and t.providerStatus = 'sold' order by t.ticketRef
         """, ExternalIssuedTicket.class).setParameter("id", checkout.orderId).getResultList();
@@ -74,8 +98,12 @@ public class ExternalTicketDelivery extends ServiceSuperclass {
     if (codes.isEmpty()) {
       throw new ResourceNotFoundException();
     }
+    var seats = new java.util.HashMap<String, String>();
+    for (var ticket : issued) {
+      if (ticket.seatLabel != null && !ticket.seatLabel.isBlank()) seats.put(ticket.accessCode, ticket.seatLabel);
+    }
     return new TicketDocument(entry.getDateEntry().getSightEntry().getSightEvent().getName(),
-        entry.getName(), checkout.selection.entryAt, codes, labels(checkout.orderId));
+        entry.getName(), checkout.selection.entryAt, codes, java.util.Map.copyOf(seats));
   }
 
   public java.util.Map<String, String> labels(long orderId) {
@@ -98,7 +126,8 @@ public class ExternalTicketDelivery extends ServiceSuperclass {
         checkout.selection.environment, checkout.paidMinor, checkout.retailTotalMinor);
   }
 
-  public record Delivery(long orderId, String email, String url) {}
+  public record Delivery(long orderId, String email, String url, String buyerName, String transaction,
+                         int unitPriceMinor, boolean sandbox, TicketDocument document) {}
   public record TicketDocument(String offer, String variant, Instant entry, List<String> codes, java.util.Map<String, String> labels) {
     public TicketDocument(String offer, String variant, Instant entry, List<String> codes) {
       this(offer, variant, entry, codes, java.util.Map.of());

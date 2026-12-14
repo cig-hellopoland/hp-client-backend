@@ -34,6 +34,44 @@ Zapisujemy dostawcę i referencje na zamówieniu przed rezerwacją. Kolejka zapi
 
 Gotowy bilet jest zapisany pod kluczem dostawca, środowisko i identyfikator biletu. Kod wejścia przechowujemy jako tekst. Po zapisaniu kompletu rejestr wystawia tę samą wartość w istniejącym widoku „Moje bilety”. Status HP zmienia się na potwierdzony po zapisie biletów. Kupujący dostaje e-mailem prywatny adres dokumentu do wydruku z kodem QR. Działa on dla zakupu gościa. Helpdesk pokazuje stan realizacji i wysyłki, a kopię wysyła na adres podany w zamówieniu. Adres biletu pozostaje identyczny przy ponownej wysyłce. Po zweryfikowanym powiadomieniu TPay o chargebacku zamówienie trafia do weryfikacji, a adres dokumentu przestaje otwierać bilet.
 
+### Mail z biletem od HP 2.0.20.50
+
+- Dodałem karty wzorowane na wiadomości HelloTicket. W automatycznej wysyłce i ponowieniu z Helpdesku pobieram wyłącznie aktywne bilety z `ISSUED` i statusem dostawcy `sold`. Każdy ma swój kod QR, numer, wariant, termin w strefie Europe/Warsaw, cenę jednostkową HP i miejsce, jeśli zostało przypisane. Gdy brakuje identyfikatora transakcji TPay, podaję numer zamówienia HP.
+- Wysyłam HTML z osadzonymi obrazami PNG i wersję tekstową. Koduję oryginalny kod wejścia tak samo jak w dokumencie do wydruku. Zachowuję prywatny link, reguły adresowania z 2.0.20.48 i adres nadawcy skonfigurowany w HP. Dla sandboxa dodaję oznaczenie testowe. Nie zapowiadam załączników od organizatora, których HP nie otrzymało.
+- Po zwrocie ponowna wysyłka pomija unieważniony bilet. Nie da się wycofać obrazu z dostarczonego wcześniej e-maila. O ważności kodu decyduje system kontroli wejścia dostawcy. Dokument pod linkiem pokazuje aktualny stan, a po całkowitym zwrocie nie jest dostępny.
+- Lokalnie sprawdziłem odczyt kodów QR z zapisanej wiadomości MIME i podgląd HTML z przykładowymi danymi na komputerze oraz przy 360 i 320 px. Przeszło 315 testów. Wdrażam wyłącznie WAR HP na TST. Po wdrożeniu sprawdzam w Helpdesku adres kupującego i ponawiam wysyłkę aktywnego biletu testowego bez ponownego zakupu. Sprawdzam w skrzynce wygląd, wydruk i zgodność kodu z dokumentem. Wycofanie do poprzedniego obrazu HP przywraca wysyłanie samego linku.
+
+### Dashboard Helpdesku od HP 2.0.20.51
+
+- 14 grudnia 2026 potwierdziłem przełączenie TST na HP 2.0.20.50, obraz `hpl-backend:rel-20261214_105400`. WildFly zgłosił OK, kontrola HT zakończyła się z `review=0`, a katalog zwrócił 14 kategorii. Poprzedni kontener to `hello_poland_tst__old_20261214_110037`. W wersji 2.0.20.50 przyciski Dashboardu nadal trafiały do obsługi HelloTicket, która odrzucała Biledo. Problem zgłoszono dla zamówienia 3220.
+- W HP 2.0.20.51 rozpoznaję dostawcę po zamówieniu z wybranego wiersza w **Dashboard → Ostatnia sprzedaż**. Dla Biledo używam tego samego szablonu z QR co przy pierwszej wysyłce. Nie ponawiam płatności, zakupu ani wystawienia. Przy wspólnym zakupie ponawiam tylko wybraną część.
+- **Wyślij ponownie** kieruje kopię do kupującego z zamówienia. **Wyślij na nowy email** kieruje jednorazową kopię na jeden wskazany adres, bez imienia i nazwiska kupującego w powitaniu. Ta druga akcja nie zmienia adresu w zamówieniu, statusu dostawy kupującemu ani kolejki pierwszej wysyłki. Obie akcje zachowują ukrytą kopię TST i ten sam prywatny link. Osoba otrzymująca kopię ma dostęp do aktywnych biletów z tego zamówienia.
+- Zachowałem uprawnienia integracji zewnętrznych (`root`, `admin`, `helpdesk_support`). Wymagam potwierdzonego zamówienia, zgodnego dostawcy, wystawionych biletów i aktywnego kodu. Pozostałe role raportowe nie dostają nowych praw. Wysyłka HT oraz panel partnera działają po dotychczasowej ścieżce.
+- 14 grudnia 2026 potwierdziłem przełączenie TST na backend HP 2.0.20.51, obraz `hpl-backend:rel-20261214_111434`. WildFly zgłosił OK, kontrola HT zakończyła się z `review=0`, a katalog zwrócił 14 kategorii. Poprzedni kontener to `hello_poland_tst__old_20261214_112009`. Do sprawdzenia pozostają obie wysyłki i zgodność kodu QR w skrzynce.
+- Górny formularz „Wyślij email z produktami” w Helpdesku 1.6.22 wywołuje tę samą akcję co „Wyślij ponownie”, ale przekazuje wpisaną wartość bez jej przeliczenia. Backend szuka po `orders.hash`. Pole nie obsługuje liczbowego ID zamówienia, numeru transakcji TPay ani identyfikatora wspólnego zakupu. W tabeli „Ostatnia sprzedaż” przycisk przekazuje właściwy identyfikator automatycznie.
+
+### Wyszukiwanie i ponowna wysyłka w HP 2.0.20.52 i Helpdesku 1.6.23
+
+14 grudnia 2026 o 11:40 czasu polskiego potwierdziłem przełączenie backendu TST na obraz `hpl-backend:rel-20261214_113717`. WildFly zgłosił OK, audyt HT zwrócił `review=0`, a katalog na porcie 8180 zwrócił 14 kategorii. Kopia poprzedniego kontenera to `hello_poland_tst__old_20261214_113950`. Na GREEN wyszukiwanie bez logowania zwróciło HTTP 401. Wyszukiwanie po zalogowaniu i wysyłka z formularza wymagają osobnego sprawdzenia po wdrożeniu Helpdesku.
+
+14 grudnia 2026 przygotowałem wydanie na TST. Najpierw wdrażam backend HP, potem Helpdesk. Nie zmieniam schematu bazy, WP ani HelloTicket. Wersja 1.6.22 nadal może używać dotychczasowych przycisków po zmianie backendu.
+
+W Dashboardzie w sekcji „Wyślij email z produktami” wpisuję ID zamówienia HP, identyfikator transakcji TPay, jej tytuł z TPay lub UUID z kolumny „Zakup klienta HP”. Nadal mogę podać hash zamówienia. Wyszukiwanie działa dla kont z pełnym dostępem do zakupów w rolach ROOT, ADMIN lub HELPDESK_SUPPORT. Pozostałe role zachowują poprzedni formularz. Konta ograniczone do partnerów lub obiektów nie dostają dostępu do wyszukiwania całych zakupów.
+
+1. Klikam „Szukaj”. POST na `/helpdesk/bookings/ticket-copy/lookup` zwraca numer zamówienia, bileterię i dostępność wysyłki. Nie wysyłam maila na tym etapie. Numer pasujący do odrębnych zakupów wymaga doprecyzowania.
+2. Przy wspólnym zakupie wybieram osobno zamówienie HT lub Biledo. „Wyślij do kupującego” wywołuje POST na `/helpdesk/bookings/ticket-copy/send` z pierwotnym numerem i wybranym ID zamówienia. Ponownie sprawdzam zakres, dopasowanie i stan. Zwracam HTTP 204 po wykonaniu wysyłki. Nie zmieniam adresu, nie pobieram płatności i nie wystawiam nowego biletu.
+3. Na TST wyszukuję 3220, a następnie jego numer TPay i ID zakupu HP. Porównuję wiersze. Wysyłkę sprawdzam tylko raz na kontrolowany adres. Potwierdzenie przyjęcia przez aplikację nie dowodzi doręczenia do skrzynki.
+
+W paczce `hp-tst-2052-1623-20261214.tar.gz` umieściłem WAR z profilem tst, ZIP Helpdesku, skrypty 26 i 27 do budowy kandydata na 18353 i przełączenia na 8353 oraz sumy SHA-256. Skrypty zakładają działające wydanie 1.6.22 z katalogu kończącego się na pu6mrlwg. Przy wycofaniu najpierw przywracam poprzedni Helpdesk, potem backend.
+
+### ID zamówienia dostawcy w HP 2.0.20.53
+
+W wersji 2.0.20.52 formularz znajdował zamówienie HP 3220 po numerze HP, ale pomijał ID zamówienia Biledo z raportu. W wersji 2.0.20.53 dodałem do wyszukiwania i ponownej weryfikacji przed wysyłką pole `external_ticket_checkout.provider_order_ref`. Sprawdzam zgodność dostawcy z zamówieniem. Dla UUID akceptuję małe i wielkie litery, dla pozostałych oznaczeń wymagam zgodnej pisowni. Nie dopasowuję fragmentów numeru.
+
+ID dostawcy wskazuje jedną część zakupu. Jeśli numer wskazuje kilka zamówień, np. w różnych środowiskach, proszę o inny identyfikator. Zachowuję dotychczasowe zasady wysyłki, ograniczenia dostępu i blokadę biletów po zwrocie. Nie dodaję migracji ani wywołań Biledo.
+
+14 grudnia 2026 o 12:08 potwierdziłem przełączenie backendu TST na obraz `hpl-backend:rel-20261214_120326`. WildFly zgłosił OK, audyt HT zwrócił `review=0`, a katalog 14 kategorii. Kopia poprzedniego kontenera to `hello_poland_tst__old_20261214_120820`. Użytkownik potwierdził działanie wyszukiwania po ID dostawcy w Helpdesku 1.6.23. Nie ponawiałem testu ani wysyłki. Helpdesk 1.6.24 dodaje podpowiedź w formularzu.
+
 ### Miejsca, limity i regulaminy
 
 Jeden zakup obejmuje jeden termin, wariant cennika i grupę/pulę, maksymalnie 20 biletów. Miejsca numerowane wybieramy z listy opisanej sektorem, rzędem i numerem; graficzny plan SVG i koszyk z kilkoma wariantami nie należą do tego zakresu. Wybór i opisy miejsc zapisujemy przed rezerwacją. Rejestracja sprawdza komplet i zgodność zwróconych miejsc. Dokument i „Moje bilety” pokazują zapamiętane oznaczenia przy oryginalnych kodach Biledo.

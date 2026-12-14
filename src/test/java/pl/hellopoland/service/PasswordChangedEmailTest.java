@@ -8,6 +8,7 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import pl.hellopoland.exception.email.PasswordChangedEmailException;
+import pl.hellopoland.externaltickets.ExternalTicketDelivery;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -91,6 +92,60 @@ public class PasswordChangedEmailTest {
     assertEquals("customer@example.com", address(Message.RecipientType.TO));
     assertNull(RecordingTransport.message.getRecipients(Message.RecipientType.CC));
     assertEquals(1, RecordingTransport.envelope.length);
+  }
+
+  private ExternalTicketDelivery.Delivery ticket(String buyer) {
+    return new ExternalTicketDelivery.Delivery(3219L, buyer, "https://example.invalid/tickets/abc",
+        "Jan Test", "test-payment", 1400, true, new ExternalTicketDelivery.TicketDocument(
+            "Muzeum", "Normalny", java.time.Instant.EPOCH, java.util.List.of("test-code")));
+  }
+
+  @Test
+  public void issuedTicketsKeepBuyerAndSendBlindTestCopyOnly() throws Exception {
+    System.setProperty("mail.redirect.all.to", " test-inbox@example.com ");
+    service.sendIssuedTickets(ticket("buyer@example.com"));
+    assertEquals("buyer@example.com", address(Message.RecipientType.TO));
+    assertEquals("test-inbox@example.com", address(Message.RecipientType.BCC));
+    assertNull(RecordingTransport.message.getRecipients(Message.RecipientType.CC));
+    assertEquals(2, RecordingTransport.envelope.length);
+    assertEquals("[TST] Hello! Poland – Bilety", RecordingTransport.message.getSubject());
+    assertEquals(RecordingTransport.message.getSubject(),
+        ((InternetAddress) RecordingTransport.message.getFrom()[0]).getPersonal());
+    Multipart body = (Multipart) RecordingTransport.message.getContent();
+    assertTrue(body.getBodyPart(0).getContent().toString().contains("https://example.invalid/tickets/abc"));
+    assertEquals("30000", lastSessionProperties.getProperty("mail.smtp.timeout"));
+    // Same subject on an ordinary message must never bypass the redirect.
+    service.sendEmail(new Email("buyer@example.com", RecordingTransport.message.getSubject(), "Test"));
+    assertEquals("test-inbox@example.com", address(Message.RecipientType.TO));
+    assertNull(RecordingTransport.message.getRecipients(Message.RecipientType.BCC));
+    assertEquals(1, RecordingTransport.envelope.length);
+  }
+
+  @Test
+  public void ticketCopiesDoNotDuplicateTheBuyerAndAreAbsentWithoutRedirect() throws Exception {
+    for (String redirect : new String[]{null, " ", " BUYER@example.com "}) {
+      if (redirect == null) System.clearProperty("mail.redirect.all.to");
+      else System.setProperty("mail.redirect.all.to", redirect);
+      service.sendIssuedTickets(ticket("buyer@example.com"));
+      assertEquals("buyer@example.com", address(Message.RecipientType.TO));
+      assertNull(RecordingTransport.message.getRecipients(Message.RecipientType.BCC));
+      assertNull(RecordingTransport.message.getRecipients(Message.RecipientType.CC));
+      assertEquals(1, RecordingTransport.envelope.length);
+    }
+  }
+
+  @Test
+  public void ticketWithInvalidOrMultipleRecipientsNeverReachesTransport() throws Exception {
+    System.setProperty("mail.redirect.all.to", "test-inbox@example.com");
+    for (String buyer : new String[]{"", "a@example.com,b@example.com", "a@example.com\r\nCc: b@example.com",
+        "group:a@example.com,b@example.com;", "not-an-address"}) {
+      try {
+        service.sendIssuedTickets(ticket(buyer));
+        fail("Invalid ticket recipient was accepted");
+      } catch (MessagingException expected) {
+        assertNull(RecordingTransport.message);
+      }
+    }
   }
 
   @Test

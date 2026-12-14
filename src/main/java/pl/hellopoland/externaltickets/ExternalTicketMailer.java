@@ -6,8 +6,11 @@ import jakarta.ejb.Singleton;
 import jakarta.ejb.TransactionAttribute;
 import jakarta.ejb.TransactionAttributeType;
 import jakarta.inject.Inject;
-import pl.hellopoland.exception.email.EmailSendingException;
-import pl.hellopoland.service.Email;
+import jakarta.mail.internet.AddressException;
+import jakarta.mail.internet.InternetAddress;
+import pl.hellopoland.dto.EmailSendingReportDTO;
+import pl.hellopoland.exception.conflict.ConflictingException;
+import pl.hellopoland.exception.notfound.ResourceNotFoundException;
 import pl.hellopoland.service.EmailService;
 
 @Singleton
@@ -27,7 +30,7 @@ public class ExternalTicketMailer {
       try {
         var delivery = tickets.claim(id);
         if (delivery != null) {
-          send(delivery);
+          send(delivery, true);
         }
       } catch (RuntimeException failure) {
         LOG.log(System.Logger.Level.WARNING, "External ticket email needs review for order {0}", id);
@@ -36,20 +39,53 @@ public class ExternalTicketMailer {
   }
 
   @RolesAllowed({"root", "admin", "helpdesk_support"})
-  public void resend(String hash) {
-    if (!Boolean.getBoolean("mail.smtp.enabled")) {
-      throw new EmailSendingException("Wysyłka poczty jest wyłączona.");
-    }
-    send(tickets.prepareCopy(hash));
+  public EmailSendingReportDTO resend(String hash) {
+    return copy(hash, null);
   }
 
-  private void send(ExternalTicketDelivery.Delivery delivery) {
+  @RolesAllowed({"root", "admin", "helpdesk_support"})
+  public EmailSendingReportDTO resendToEmail(String hash, String email) {
+    String address = email == null ? "" : email.strip();
     try {
-      email.sendEmail(new Email(delivery.email(), "Bilety HelloPoland",
-          "Twoje bilety są gotowe. Aby wyświetlić lub wydrukować bilety, otwórz:\n" + delivery.url()));
-      tickets.delivered(delivery.orderId());
+      if (address.isEmpty() || email.indexOf('\r') >= 0 || email.indexOf('\n') >= 0) {
+        throw new AddressException();
+      }
+      var mailbox = new InternetAddress(address, true);
+      mailbox.validate();
+      if (mailbox.isGroup() || !address.equals(mailbox.getAddress())) throw new AddressException();
+    } catch (AddressException invalid) {
+      throw new ConflictingException("Podaj jeden poprawny adres e-mail.");
+    }
+    return copy(hash, address);
+  }
+
+  private EmailSendingReportDTO copy(String hash, String recipient) {
+    if (!Boolean.getBoolean("mail.smtp.enabled")) {
+      throw new ConflictingException("Wysyłka poczty jest wyłączona.");
+    }
+    ExternalTicketDelivery.Delivery delivery;
+    try {
+      delivery = recipient == null ? tickets.prepareCopy(hash) : tickets.prepareAddressCopy(hash, recipient);
+    } catch (ResourceNotFoundException missing) {
+      throw new ConflictingException("Zamówienie nie ma aktywnych biletów do wysłania.");
+    }
+    send(delivery, recipient == null);
+    var report = new EmailSendingReportDTO();
+    report.validSentAddresses = new String[]{delivery.email()};
+    return report;
+  }
+
+  private void send(ExternalTicketDelivery.Delivery delivery, boolean toBuyer) {
+    try {
+      email.sendIssuedTickets(delivery);
+      if (toBuyer) {
+        tickets.delivered(delivery.orderId());
+        LOG.log(System.Logger.Level.INFO, "External ticket delivery recorded order=" + delivery.orderId());
+      } else {
+        LOG.log(System.Logger.Level.INFO, "External ticket address copy accepted order=" + delivery.orderId());
+      }
     } catch (Exception failure) {
-      throw new EmailSendingException("Nie udało się wysłać biletu.");
+      throw new ConflictingException("Nie udało się potwierdzić wysyłki. Sprawdź skrzynkę przed ponowieniem.");
     }
   }
 }

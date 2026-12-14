@@ -175,6 +175,24 @@ public class ExternalCheckoutTest {
   }
 
   @Test
+  public void onlyFirstReservationCheckIsAccelerated() {
+    var current = checkout(State.RESERVE, "BILEDO");
+    current.processing = true;
+    var service = persistence(new Order(), current, new OrderEntry(), new ArrayList<>());
+    service.complete(current, State.WAITING_RESERVATION, null, "ref", null, null, null);
+    assertEquals(State.WAITING_RESERVATION, current.state);
+    assertEquals(current.updatedAt.plusSeconds(1), current.nextCheckAt);
+    var reserved = current.updatedAt;
+    current.processing = true;
+    var before = Instant.now();
+    service.complete(current, State.WAITING_RESERVATION, null, null, null, null, null);
+    assertFalse(current.processing);
+    assertEquals(reserved, current.updatedAt);
+    assertFalse(current.nextCheckAt.isBefore(before.plusSeconds(10)));
+    assertFalse(current.nextCheckAt.isAfter(Instant.now().plusSeconds(10)));
+  }
+
+  @Test
   public void staleWorkerCannotCompleteAnotherLease() {
     var work = checkout(State.FETCH_TICKETS, "BILEDO");
     var current = checkout(State.FETCH_TICKETS, "BILEDO");

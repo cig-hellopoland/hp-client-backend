@@ -18,7 +18,7 @@ probe_file=$(mktemp /tmp/hp-tpay-oauth-XXXXXX.java)
 trap 'rm -f -- "$probe_file"' EXIT HUP INT TERM
 cat > "$probe_file"
 java --source 21 "$probe_file" --self-test
-java --source 21 "$probe_file"
+java --source 21 "$probe_file" "$1"
 '''
 
 # The probe uses the container's JDK and Java Properties loader, like the backend.
@@ -29,10 +29,34 @@ import java.net.*;
 import java.net.http.*;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.regex.Pattern;
 import java.util.*;
 
 class OAuthProbe {
   static final String API = "https://openapi.sandbox.tpay.com";
+  static String support(HttpHeaders headers, int status, String body) {
+    String ray = headers.firstValue("cf-ray").filter(s->s.matches("[0-9a-fA-F]{16,32}(-[A-Z]{3})?")).orElse("NA");
+    String client = "NA";
+    boolean cloudflare = headers.firstValue("server").orElse("").equalsIgnoreCase("cloudflare") || !ray.equals("NA");
+    if (status == 403 && body.stripLeading().startsWith("<")) {
+      String html = body.substring(0, Math.min(body.length(), 65536));
+      var rayText = Pattern.compile("(?i)Cloudflare Ray ID:\\s*(?:<strong[^>]*>)?\\s*([0-9a-f]{16,32})\\s*<").matcher(html);
+      if (ray.equals("NA") && rayText.find()) {
+        ray = rayText.group(1);
+        cloudflare = true;
+      }
+      var ip = Pattern.compile("(?i)\\bid=[\"']cf-footer-ip[\"'][^>]*>\\s*([0-9a-f.:]{2,45})\\s*<").matcher(html);
+      if (cloudflare && ip.find()) {
+        String literal = ip.group(1);
+        if (literal.contains(":") || literal.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}")) {
+          try { InetAddress.getByName(literal); client = literal; }
+          catch (UnknownHostException ignored) {}
+        }
+      }
+    }
+    return " UTC=" + Instant.now() + " CF_HINT=" + cloudflare + " CF_RAY=" + ray + " IP_IN_PAGE=" + client;
+  }
   static String form(String id, String secret) {
     return "client_id=" + URLEncoder.encode(id, StandardCharsets.UTF_8)
         + "&client_secret=" + URLEncoder.encode(secret, StandardCharsets.UTF_8);
@@ -57,6 +81,16 @@ class OAuthProbe {
   public static void main(String[] args) {
     try {
       if (args.length == 1 && args[0].equals("--self-test")) {
+        var empty = HttpHeaders.of(Map.of(), (a,b)->true);
+        var cf = HttpHeaders.of(Map.of("CF-Ray",List.of("0123456789abcdef-WAW")), (a,b)->true);
+        String page = "<html>private-secret <span id=\"cf-footer-ip\" class=\"hidden\">192.0.2.9</span></html>";
+        String meta = support(cf,403,page);
+        if (!meta.contains("CF_RAY=0123456789abcdef-WAW IP_IN_PAGE=192.0.2.9") || meta.contains("private-")) throw new AssertionError();
+        if (!support(empty,403,page.replace("192.0.2.9","2001:db8::1") + "Cloudflare Ray ID: <strong>0123456789abcdef</strong>")
+              .contains("CF_RAY=0123456789abcdef IP_IN_PAGE=2001:db8::1")) throw new AssertionError();
+        if (!support(empty,403,page).contains("CF_RAY=NA IP_IN_PAGE=NA") ||
+            !support(cf,200,page).contains("IP_IN_PAGE=NA") ||
+            !support(cf,403,page.replace("192.0.2.9","private-token")).contains("IP_IN_PAGE=NA")) throw new AssertionError();
         if (!form("a+b", "c&d=ą").equals("client_id=a%2Bb&client_secret=c%26d%3D%C4%85")) throw new AssertionError();
         String check = summary("OAUTH_FORM", 403, HttpClient.Version.HTTP_2, "text/html; charset=UTF-8",
             "<html>Access denied private-secret private-payer@example.test</html>");
@@ -84,6 +118,7 @@ class OAuthProbe {
       var client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5))
           .followRedirects(HttpClient.Redirect.NEVER).build();
       for (boolean encodedForm : new boolean[]{false, true}) {
+        if (encodedForm && !Arrays.asList(args).contains("--both")) break;
         String mode = encodedForm ? "OAUTH_FORM" : "OAUTH_BASIC";
         try {
           var request = HttpRequest.newBuilder(URI.create(API + "/oauth/auth")).timeout(Duration.ofSeconds(15));
@@ -96,7 +131,8 @@ class OAuthProbe {
           }
           var response = client.send(request.build(), HttpResponse.BodyHandlers.ofString());
           System.out.println(summary(mode, response.statusCode(), response.version(),
-              response.headers().firstValue("Content-Type").orElse(""), response.body()));
+              response.headers().firstValue("Content-Type").orElse(""), response.body())
+              + support(response.headers(), response.statusCode(), response.body()));
         } catch (Exception failure) {
           System.out.println(mode + ": FAILED_CLASS=" + failure.getClass().getSimpleName());
           if (failure instanceof InterruptedException) { Thread.currentThread().interrupt(); return; }
@@ -192,10 +228,13 @@ def report_logs(raw):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--probe-oauth', action='store_true',
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--probe-oauth', action='store_true',
                         help='Compare two sandbox OAuth requests only; never create a transaction')
+    mode.add_argument('--probe-support', action='store_true',
+                      help='Single sandbox OAuth Basic request with redacted support metadata')
     args = parser.parse_args(argv)
-    print('PAYMENT_DIAGNOSTIC_VERSION: 20261203-r4')
+    print('PAYMENT_DIAGNOSTIC_VERSION: 20261213-r5')
     try:
         run(['docker', 'info'])
         docker = ['docker']
@@ -215,10 +254,11 @@ def main(argv=None):
           'YES' if api.rstrip('/') == 'https://openapi.sandbox.tpay.com' else 'NO')
     for key in ('tpay.clientId', 'tpay.clientSecret'):
         print(key + ' configured in runtime override:', 'YES' if values.get(key) else 'NO')
-    if args.probe_oauth:
+    if args.probe_oauth or args.probe_support:
         if api is None or api.rstrip('/') != 'https://openapi.sandbox.tpay.com':
             raise RuntimeError('STOP: OAuth probe requires the sandbox URL in the verified runtime override')
-        output = run([*docker, 'exec', '-i', CONTAINER, 'sh', '-c', OAUTH_PROBE_COMMAND], OAUTH_PROBE_SOURCE)
+        probe_mode = '--basic' if args.probe_support else '--both'
+        output = run([*docker, 'exec', '-i', CONTAINER, 'sh', '-c', OAUTH_PROBE_COMMAND, 'sh', probe_mode], OAUTH_PROBE_SOURCE)
         lines = [line for line in output.splitlines() if line.startswith(('OAUTH_BASIC:', 'OAUTH_FORM:', 'OAUTH_PROBE_STOP:', 'OAUTH_PROBE_SELF_TEST:'))]
         if not lines:
             raise RuntimeError('OAuth probe unavailable; raw Java output omitted')

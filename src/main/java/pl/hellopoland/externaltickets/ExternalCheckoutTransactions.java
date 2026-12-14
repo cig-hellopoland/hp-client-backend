@@ -351,6 +351,7 @@ public class ExternalCheckoutTransactions extends ServiceSuperclass {
       em.find(OrderEntry.class, checkout.orderEntryId).setNumbers(new ArrayList<>());
     }
     if (next == State.ISSUED) checkout.reviewReason = null;
+    boolean firstCheck = checkout.state == State.RESERVE && next == State.WAITING_RESERVATION;
     if (next != checkout.state) {
       checkout.updatedAt = now;
     }
@@ -358,7 +359,8 @@ public class ExternalCheckoutTransactions extends ServiceSuperclass {
     checkout.processing = false;
     checkout.nextCheckAt = switch (next) {
       case AWAITING_PAYMENT -> checkout.reservationExpiresAt;
-      case WAITING_RESERVATION, WAITING_TICKETS -> now.plus(POLL_DELAY);
+      case WAITING_RESERVATION -> firstCheck ? now.plusSeconds(1) : now.plus(POLL_DELAY);
+      case WAITING_TICKETS -> now.plus(POLL_DELAY);
       default -> now;
     };
     switch (next) {

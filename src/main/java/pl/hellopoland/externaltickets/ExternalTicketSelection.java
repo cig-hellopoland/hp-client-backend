@@ -65,6 +65,8 @@ public class ExternalTicketSelection {
     return copy;
   }
 
+  public String providerCode() { return providerCode; }
+  public String environment() { return environment; }
   public String partnerRef() { return partnerRef; }
   public String eventRef() { return eventRef; }
   public String venueRef() { return venueRef; }

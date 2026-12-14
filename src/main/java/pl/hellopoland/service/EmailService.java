@@ -17,6 +17,7 @@ import java.lang.System.Logger.Level;
 import java.util.Properties;
 import org.apache.commons.lang3.StringUtils;
 import pl.hellopoland.exception.email.PasswordChangedEmailException;
+import pl.hellopoland.externaltickets.ExternalTicketDelivery.Delivery;
 
 @LocalBean
 @Stateless
@@ -33,6 +34,14 @@ public class EmailService extends ServiceSuperclass {
   private static final String MAIL_SMTP_STARTTLS_ENABLE_PROPERTY = "mail.smtp.starttls.enable";
   private static final String MAIL_SMTP_ENABLED_PROPERTY = "mail.smtp.enabled";
   private static final String MAIL_REDIRECT_ALL_TO_PROPERTY = "mail.redirect.all.to";
+
+  /** Only issued tickets retain the buyer when test mail redirection is enabled. */
+  @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
+  public void sendIssuedTickets(Delivery delivery)
+      throws MessagingException, UnsupportedEncodingException {
+    String sender = IssuedTicketEmail.sender(delivery);
+    sendEmail(new Email(delivery.email(), sender, null), sender, false, 30000, delivery);
+  }
 
   public void sendEmail(Email parameterObject)
       throws MessagingException, UnsupportedEncodingException {
@@ -53,7 +62,7 @@ public class EmailService extends ServiceSuperclass {
   public void sendEmailWithTimeout(Email parameterObject, int timeoutMillis)
       throws MessagingException, UnsupportedEncodingException {
     if (timeoutMillis <= 0) throw new IllegalArgumentException("Positive mail timeout required");
-    sendEmail(parameterObject, MAIL_PERSONAL, false, timeoutMillis);
+    sendEmail(parameterObject, MAIL_PERSONAL, false, timeoutMillis, null);
   }
 
   public void sendPasswordChangedEmail(String login, String password) {
@@ -83,18 +92,41 @@ public class EmailService extends ServiceSuperclass {
     }
   }
 
-  private void sendEmail(Email parameterObject, String senderName, boolean html)
-      throws MessagingException, UnsupportedEncodingException {
-    sendEmail(parameterObject, senderName, html, 0);
+  private static InternetAddress singleMailbox(String value) throws MessagingException {
+    if (StringUtils.isBlank(value) || value.indexOf('\r') >= 0 || value.indexOf('\n') >= 0) {
+      throw new MessagingException("Invalid ticket mailbox");
+    }
+    var mailbox = new InternetAddress(value.trim(), true);
+    if (mailbox.isGroup()) throw new MessagingException("Ticket mailbox must be a single address");
+    mailbox.validate();
+    return mailbox;
   }
 
-  private void sendEmail(Email parameterObject, String senderName, boolean html, int timeoutMillis)
+  private void setTicketRecipients(MimeMessage message, String buyer) throws MessagingException {
+    var recipient = singleMailbox(buyer);
+    message.setRecipient(Message.RecipientType.TO, recipient);
+    String redirect = System.getProperty(MAIL_REDIRECT_ALL_TO_PROPERTY);
+    if (StringUtils.isNotBlank(redirect)) {
+      var copy = singleMailbox(redirect);
+      if (!recipient.getAddress().equalsIgnoreCase(copy.getAddress())) {
+        message.setRecipient(Message.RecipientType.BCC, copy);
+      }
+    }
+  }
+
+  private void sendEmail(Email parameterObject, String senderName, boolean html)
       throws MessagingException, UnsupportedEncodingException {
-    String recipientEmail = redirectRecipientIfConfigured(parameterObject.recipientEmail);
+    sendEmail(parameterObject, senderName, html, 0, null);
+  }
+
+  private void sendEmail(Email parameterObject, String senderName, boolean html, int timeoutMillis, Delivery delivery)
+      throws MessagingException, UnsupportedEncodingException {
+    boolean tickets = delivery != null;
     if (!Boolean.TRUE.toString().equals(System.getProperty(MAIL_SMTP_ENABLED_PROPERTY))) {
+      if (tickets) throw new MessagingException("Ticket SMTP delivery is disabled");
       logger.log(Level.WARNING, "SMTP Integration is disabled");
       logger.log(Level.INFO, "Email:\n"
-          + "To: " + recipientEmail + "\n"
+          + "To: " + redirectRecipientIfConfigured(parameterObject.recipientEmail) + "\n"
           + "Subject: " + parameterObject.subject + "\n"
           + "Body: [omitted]"
       );
@@ -111,29 +143,43 @@ public class EmailService extends ServiceSuperclass {
     var message = new MimeMessage(session);
     try {
       message
-          .setFrom(new InternetAddress(System.getProperty(MAIL_USERNAME_PROPERTY), senderName));
-      setRecipients(message, parameterObject);
+          .setFrom(new InternetAddress(System.getProperty(MAIL_USERNAME_PROPERTY), senderName, "UTF-8"));
+      if (tickets) setTicketRecipients(message, parameterObject.recipientEmail);
+      else setRecipients(message, parameterObject);
       message.setSubject(parameterObject.subject, "UTF-8");
-      var mimeBodyPart = new MimeBodyPart();
-      if (html) {
-        mimeBodyPart.setContent(parameterObject.msg, "text/html; charset=UTF-8");
+      if (tickets) {
+        message.setContent(IssuedTicketEmail.content(delivery));
       } else {
-        mimeBodyPart.setText(parameterObject.msg, "UTF-8");
+        var mimeBodyPart = new MimeBodyPart();
+        if (html) {
+          mimeBodyPart.setContent(parameterObject.msg, "text/html; charset=UTF-8");
+        } else {
+          mimeBodyPart.setText(parameterObject.msg, "UTF-8");
+        }
+        var multipart = new MimeMultipart();
+        multipart.addBodyPart(mimeBodyPart);
+        message.setContent(multipart);
       }
-      var multipart = new MimeMultipart();
-      multipart.addBodyPart(mimeBodyPart);
-      message.setContent(multipart);
       try (SMTPTransport transport = (SMTPTransport) session.getTransport("smtp")) {
         transport.connect();
         transport.setReportSuccess(false);
         transport.sendMessage(message, message.getAllRecipients());
-        for (Address addr : message.getAllRecipients()) {
-          logger.log(Level.INFO, "Email has been sent to " + addr);
+        if (tickets) {
+          logger.log(Level.INFO, "Issued ticket SMTP accepted, bcc="
+              + (message.getRecipients(Message.RecipientType.BCC) != null));
+        } else {
+          for (Address addr : message.getAllRecipients()) {
+            logger.log(Level.INFO, "Email has been sent to " + addr);
+          }
         }
       }
     } catch (MessagingException | UnsupportedEncodingException e) {
-      logger.log(System.Logger.Level.ERROR, "Sending an email failed: " + recipientEmail);
-      logger.log(System.Logger.Level.ERROR, e.getLocalizedMessage());
+      if (tickets) {
+        logger.log(Level.ERROR, "Ticket email failed: " + e.getClass().getSimpleName());
+      } else {
+        logger.log(Level.ERROR, "Sending an email failed: " + redirectRecipientIfConfigured(parameterObject.recipientEmail));
+        logger.log(Level.ERROR, e.getLocalizedMessage());
+      }
       throw e;
     }
   }

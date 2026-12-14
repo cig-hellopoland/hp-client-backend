@@ -27,17 +27,22 @@ public class ExternalCheckoutWorker {
   @Inject
   OrderService orders;
 
-  @Schedule(second = "*/10", minute = "*", hour = "*", persistent = false)
+  @Schedule(second = "*/2", minute = "*", hour = "*", persistent = false)
   public void run() {
     for (Long id : transactions.dueOrders()) {
       ExternalCheckout work = transactions.claim(id);
       if (work == null) continue;
+      long started = System.nanoTime();
+      State phase = work.state;
       try {
         process(work);
       } catch (RuntimeException exception) {
         LOG.log(System.Logger.Level.WARNING, "External checkout {0} requires review ({1}, {2})",
             id, work.state, exception.getClass().getSimpleName());
         transactions.fail(work, "PROVIDER_ERROR_" + work.state.name());
+      } finally {
+        LOG.log(System.Logger.Level.INFO, "checkout supplier order=" + id + " phase=" + phase
+            + " elapsedMs=" + (System.nanoTime() - started) / 1_000_000);
       }
     }
   }

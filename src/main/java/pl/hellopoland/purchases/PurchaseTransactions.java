@@ -1,5 +1,7 @@
 package pl.hellopoland.purchases;
 
+import jakarta.annotation.security.PermitAll;
+import jakarta.annotation.security.RolesAllowed;
 import jakarta.ejb.Stateless;
 import jakarta.inject.Inject;
 import jakarta.persistence.LockModeType;
@@ -25,6 +27,8 @@ public class PurchaseTransactions extends ServiceSuperclass {
   @Inject OrderService orders;
   @Inject ExternalCheckoutTransactions external;
 
+  // Explicit local EJB permissions: a guest can reach these through PurchaseService.
+  @PermitAll
   public View start(PurchaseRequest request) {
     validate(request);
     String fingerprint = fingerprint(request);
@@ -73,6 +77,7 @@ public class PurchaseTransactions extends ServiceSuperclass {
     return view(purchase);
   }
 
+  @PermitAll
   public View existing(PurchaseRequest request) {
     if (request == null || request.requestKey == null) return null;
     Purchase found = byKey(request.requestKey);
@@ -128,12 +133,13 @@ public class PurchaseTransactions extends ServiceSuperclass {
     } catch (java.security.NoSuchAlgorithmException impossible) { throw new IllegalStateException(impossible); }
   }
 
+  @PermitAll
   public View status(String hash) {
     Purchase purchase = find(hash);
     return purchase == null ? null : view(purchase);
   }
 
-  @jakarta.annotation.security.RolesAllowed({"root", "admin", "helpdesk_support"})
+  @RolesAllowed({"root", "admin", "helpdesk_support"})
   public View refreshFulfilment(String hash) {
     Purchase found = find(hash);
     if (found == null) throw new ResourceNotFoundException();
@@ -150,6 +156,7 @@ public class PurchaseTransactions extends ServiceSuperclass {
     catch (IllegalArgumentException | NullPointerException failure) { return null; }
   }
 
+  @RolesAllowed(PurchaseWorker.ROLE)
   public List<UUID> due() {
     return em.createQuery("""
         select p.id from Purchase p where p.state in :states and p.nextCheckAt <= :now order by p.createdAt
@@ -157,6 +164,7 @@ public class PurchaseTransactions extends ServiceSuperclass {
         .setParameter("now", Instant.now()).setMaxResults(20).getResultList();
   }
 
+  @RolesAllowed(PurchaseWorker.ROLE)
   public Work claim(UUID id) {
     Purchase purchase = em.find(Purchase.class, id, LockModeType.PESSIMISTIC_WRITE);
     Instant now = Instant.now();
@@ -182,11 +190,13 @@ public class PurchaseTransactions extends ServiceSuperclass {
         && Objects.equals(purchase.nextCheckAt, work.lease()) ? purchase : null;
   }
 
+  @RolesAllowed(PurchaseWorker.ROLE)
   public void review(Work work, String reason) {
     Purchase purchase = locked(work);
     if (purchase != null) { purchase.state = "REVIEW"; purchase.reviewReason = reason; release(purchase); }
   }
 
+  @RolesAllowed(PurchaseWorker.ROLE)
   public void partStarting(Work work, long orderId, String phase) {
     Purchase purchase = locked(work);
     if (purchase == null) throw new IllegalStateException("Lost purchase lease");
@@ -197,6 +207,7 @@ public class PurchaseTransactions extends ServiceSuperclass {
     part.state = phase;
   }
 
+  @RolesAllowed(PurchaseWorker.ROLE)
   public void partFinished(Work work, long orderId, Instant reservedAt) {
     Purchase purchase = locked(work);
     if (purchase == null) return;
@@ -210,6 +221,7 @@ public class PurchaseTransactions extends ServiceSuperclass {
     release(purchase);
   }
 
+  @RolesAllowed(PurchaseWorker.ROLE)
   public void advance(Work work) {
     Purchase purchase = locked(work);
     if (purchase == null) return;
@@ -217,8 +229,7 @@ public class PurchaseTransactions extends ServiceSuperclass {
     if (parts.stream().anyMatch(p -> List.of("REVIEW", "REJECTED", "EXPIRED", "CANCELLED").contains(p.state()))) {
       purchase.state = "REVIEW"; purchase.reviewReason = "SUPPLIER_REQUIRES_REVIEW";
     } else if (purchase.state.equals("PREPARING") && parts.stream().allMatch(p -> p.state().equals("HT_READY") || p.state().equals("AWAITING_PAYMENT"))) {
-      Instant deadline = PurchasePolicy.deadline(Instant.now(), parts.stream().map(Part::expiresAt).toList(),
-          Duration.ofMinutes(minutes("shared.checkout.paymentMinutes", 20)), Duration.ofMinutes(minutes("shared.checkout.marginMinutes", 10)));
+      Instant deadline = paymentDeadline(Instant.now(), parts, null, Map.of());
       if (deadline == null) { purchase.state = "REVIEW"; purchase.reviewReason = "RESERVATION_WINDOW_TOO_SHORT"; }
       else { purchase.paymentDeadline = deadline; purchase.state = "OPEN_PAYMENT"; }
     } else if (purchase.state.equals("FULFILLING") && parts.stream().allMatch(p -> fulfilled(p.state()))) {
@@ -229,18 +240,59 @@ public class PurchaseTransactions extends ServiceSuperclass {
     release(purchase);
   }
 
-  public Work beginPayment(Work work) {
+  // On the second check the provider can shorten an existing hold, never extend the HP deadline.
+  static Instant paymentDeadline(Instant now, List<Part> parts, Instant previous, Map<Long,Instant> checked) {
+    Duration window = Duration.ofMinutes(minutes("shared.checkout.paymentMinutes", 20));
+    int margin = minutes("shared.checkout.marginMinutes", 10);
+    boolean dynamic = parts.stream().anyMatch(p -> "BILEDO".equals(p.provider()));
+    List<PurchasePolicy.Hold> holds = new ArrayList<>();
+    for (Part part : parts) {
+      boolean ht = TicketProvider.HELLOTICKET.equals(part.provider());
+      if (!(ht ? "HT_READY" : "AWAITING_PAYMENT").equals(part.state()) || part.expiresAt() == null) return null;
+      Instant expiry = part.expiresAt();
+      if (previous != null && !ht) {
+        Instant fresh = checked.get(part.orderId());
+        if (fresh == null) return null;
+        if (fresh.isBefore(expiry)) expiry = fresh;
+      }
+      int reserve = margin;
+      if ("BILEDO".equals(part.provider())) {
+        int fallback = "sandbox".equals(part.environment()) ? 3 : margin;
+        reserve = minutes("shared.checkout.biledoMarginMinutes", fallback);
+      }
+      holds.add(new PurchasePolicy.Hold(expiry, Duration.ofMinutes(reserve)));
+    }
+    if (!dynamic) {
+      if (previous == null) {
+        return PurchasePolicy.deadline(now, holds.stream().map(PurchasePolicy.Hold::expiresAt).toList(),
+            window, Duration.ofMinutes(margin));
+      }
+      return previous.isAfter(now.plusSeconds(120)) && holds.stream().allMatch(
+          h -> !h.expiresAt().isBefore(previous.plus(h.margin()))) ? previous : null;
+    }
+    return PurchasePolicy.cappedDeadline(now, holds, window, previous);
+  }
+
+  @RolesAllowed(PurchaseWorker.ROLE)
+  public Work beginPayment(Work work, Map<Long,Instant> checked) {
     Purchase purchase = locked(work);
     if (purchase == null || !purchase.state.equals("OPEN_PAYMENT")) throw new IllegalStateException("Payment already started");
-    if (purchase.paymentDeadline == null || !purchase.paymentDeadline.isAfter(Instant.now().plusSeconds(120))
-        || snapshots(purchase).stream().anyMatch(p -> !(p.state().equals("HT_READY") || p.state().equals("AWAITING_PAYMENT")) || p.expiresAt() == null
-          || p.expiresAt().isBefore(purchase.paymentDeadline.plus(Duration.ofMinutes(minutes("shared.checkout.marginMinutes", 10)))))) {
-      throw new IllegalStateException("Reservation window changed");
+    var parts = snapshots(purchase);
+    Instant limit = purchase.paymentDeadline == null ? null
+        : paymentDeadline(Instant.now(), parts, purchase.paymentDeadline, checked);
+    if (limit == null) {
+      purchase.state = "REVIEW";
+      purchase.reviewReason = "RESERVATION_WINDOW_TOO_SHORT";
+      purchase.paymentDeadline = null;
+      release(purchase);
+      return null;
     }
+    purchase.paymentDeadline = limit;
     purchase.state = "OPENING_PAYMENT";
     return work(purchase);
   }
 
+  @RolesAllowed(PurchaseWorker.ROLE)
   public void paymentOpened(Work work, TransactionCreated payment) {
     Purchase purchase = locked(work);
     if (purchase == null) return;
@@ -257,6 +309,8 @@ public class PurchaseTransactions extends ServiceSuperclass {
     release(purchase);
   }
 
+  // PurchaseService.ack verifies the Tpay signature before calling this local bean.
+  @PermitAll
   public boolean notification(String hash, boolean success, Map<String,String> values) {
     Purchase found = find(hash);
     if (found == null) return false;
@@ -304,7 +358,11 @@ public class PurchaseTransactions extends ServiceSuperclass {
 
   private void release(Purchase purchase) {
     purchase.processing = false;
-    purchase.nextCheckAt = purchase.state.equals("WAITING_PAYMENT") ? purchase.paymentDeadline : Instant.now().plusSeconds(10);
+    purchase.nextCheckAt = switch (purchase.state) {
+      case "WAITING_PAYMENT" -> purchase.paymentDeadline;
+      case "PREPARING", "OPEN_PAYMENT" -> Instant.now().plusSeconds(1);
+      default -> Instant.now().plusSeconds(10);
+    };
   }
 
   private static boolean fulfilled(String state) {

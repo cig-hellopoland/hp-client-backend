@@ -24,6 +24,10 @@ public class BiledoTicketAdapter implements ExternalTicketAdapter {
     return options.details(selection);
   }
 
+  @Override public java.util.function.Predicate<ExternalTicketSelection> availabilityCheck() {
+    return new BiledoPeriodCatalog(client, () -> {})::available;
+  }
+
   @Override public boolean isAvailable(ExternalTicketSelection selection) {
     var details = purchaseDetails(selection);
     return details.maximumQuantity() >= details.minimumQuantity();

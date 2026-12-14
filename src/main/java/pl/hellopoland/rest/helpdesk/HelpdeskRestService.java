@@ -3,6 +3,7 @@ package pl.hellopoland.rest.helpdesk;
 //import io.swagger.v3.oas.annotations.Operation;
 import pl.hellopoland.rest.dto.TicketEmailRequest;
 import pl.hellopoland.service.api.helpdesk.ServiceHelpdeskAPI;
+import pl.hellopoland.service.TicketCopyLookup;
 
 import jakarta.enterprise.context.RequestScoped;
 import jakarta.inject.Inject;
@@ -18,6 +19,19 @@ public class HelpdeskRestService {
 
   @Inject
   private ServiceHelpdeskAPI service;
+
+  @POST
+  @Path("/bookings/ticket-copy/lookup")
+  public Response previewTickets(TicketCopyLookup.Request request) {
+    return Response.ok(service.previewTickets(request)).header("Cache-Control", "no-store").build();
+  }
+
+  @POST
+  @Path("/bookings/ticket-copy/send")
+  public Response sendSelectedTickets(TicketCopyLookup.Request request) {
+    service.sendSelectedTickets(request);
+    return Response.noContent().build();
+  }
 
   @GET
   @Path("/bookings/{hash}/sendTicketCopy")

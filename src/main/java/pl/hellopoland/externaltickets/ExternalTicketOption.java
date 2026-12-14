@@ -30,6 +30,10 @@ public class ExternalTicketOption {
   String syncStatus;
   @Column(name = "synced_at")
   Instant syncedAt;
+  @Column(name = "period_import_id")
+  UUID periodImportId;
+  @Column(name = "period_rule")
+  String periodRule;
 
   boolean hasCurrentAvailability(Instant now) {
     return "AVAILABLE".equals(syncStatus) && syncedAt != null

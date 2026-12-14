@@ -126,6 +126,17 @@ public class TPayClient extends ServiceSuperclass {
 
   public TransactionCreated createTransaction(String description, String hash, String ackUrl, BigDecimal totalPrice,
                                               String email, String name, boolean widget) {
+    // Keep the legacy /market/orders exception contract.
+    try {
+      return createPurchaseTransaction(description, hash, ackUrl, totalPrice, email, name, widget);
+    } catch (OAuthFailure failure) {
+      if (failure.getCause() instanceof RuntimeException cause) throw cause;
+      throw new RuntimeException(failure.getCause());
+    }
+  }
+
+  public TransactionCreated createPurchaseTransaction(String description, String hash, String ackUrl, BigDecimal totalPrice,
+                                                      String email, String name, boolean widget) {
     try {
       return createTransactionInternal(description, hash, ackUrl, totalPrice, email, name, widget);
     } catch (IOException e) {
@@ -138,7 +149,17 @@ public class TPayClient extends ServiceSuperclass {
   private TransactionCreated createTransactionInternal(String description, String hash, String ackUrl,
                                                        BigDecimal totalPrice, String email, String name,
                                                        boolean widget) throws IOException, InterruptedException {
-    String accessToken = login();
+    long started = System.nanoTime();
+    String accessToken;
+    try {
+      accessToken = login();
+    } catch (IOException | InterruptedException | RuntimeException failure) {
+      if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
+      // No request to /transactions was sent. Do not classify later failures as OAuth failures.
+      throw new OAuthFailure(failure);
+    } finally {
+      logger.log(System.Logger.Level.INFO, "TPAY phase=OAUTH elapsedMs=" + (System.nanoTime()-started)/1_000_000);
+    }
     String transactionUrl = apiUrl + "/transactions";
     CreateTransaction requestJson = prepareRequestJson(description, hash, ackUrl, totalPrice, email, name, widget);
     String requestJsonString = om.writeValueAsString(requestJson);
@@ -150,7 +171,13 @@ public class TPayClient extends ServiceSuperclass {
         .header("Content-Type", "application/json")
         .header("Authorization", "Bearer " + accessToken)
         .build();
-    HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+    started = System.nanoTime();
+    HttpResponse<String> response;
+    try {
+      response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+    } finally {
+      logger.log(System.Logger.Level.INFO, "TPAY phase=TRANSACTION elapsedMs=" + (System.nanoTime()-started)/1_000_000);
+    }
       int sc = response.statusCode();
       String body = response.body();
 
@@ -200,6 +227,12 @@ public class TPayClient extends ServiceSuperclass {
     return responseJson.get("access_token").textValue();
   }*/
 
+    @jakarta.ejb.ApplicationException(rollback = true)
+    public static final class OAuthFailure extends RuntimeException {
+      private static final long serialVersionUID = 1L;
+      public OAuthFailure(Throwable cause) { super("TPAY OAuth unavailable", cause); }
+    }
+
     private String login() throws IOException, InterruptedException {
         String tokenEndpoint = apiUrl + "/oauth/auth";
         String basic = Base64.toBase64String((clientId + ":" + clientSecret).getBytes(StandardCharsets.UTF_8));
@@ -221,7 +254,7 @@ public class TPayClient extends ServiceSuperclass {
 
         JsonNode responseJson = om.readTree(response.body());
         JsonNode token = responseJson.get("access_token");
-        if (token == null || token.isNull()) {
+        if (token == null || !token.isTextual() || token.textValue().isBlank()) {
             throw new RuntimeException("TPAY oauth missing access_token; status=" + response.statusCode());
         }
         return token.textValue();

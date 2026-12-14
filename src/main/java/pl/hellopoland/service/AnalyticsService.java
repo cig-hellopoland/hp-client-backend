@@ -352,6 +352,22 @@ public class AnalyticsService extends ServiceSuperclass {
                 .collect(Collectors.toList());
     }
 
+    public List<TicketCopyLookup.Result> previewTickets(TicketCopyLookup.Request request) {
+        return lookupTickets(request).stream().map(TicketCopyLookup.Match::preview).toList();
+    }
+
+    public String selectedTicketOrder(TicketCopyLookup.Request request) {
+        return TicketCopyLookup.selectedHash(lookupTickets(request), request.orderId);
+    }
+
+    private List<TicketCopyLookup.Match> lookupTickets(TicketCopyLookup.Request request) {
+        if (!fullPurchaseScope(null)) {
+            throw new pl.hellopoland.exception.conflict.ConflictingException(
+                "Wyszukiwanie wymaga pełnego dostępu do zakupów. Użyj tabeli Ostatnia sprzedaż.");
+        }
+        return TicketCopyLookup.find(em, request);
+    }
+
     private boolean fullPurchaseScope(Long partnerId) {
         User user = getLoggedUser();
         return partnerId == null && user != null && user.getPartner() == null

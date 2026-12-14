@@ -27,8 +27,11 @@ public class ExternalOfferOptions {
         select opt from ExternalTicketOption opt, SightEvent offer
         where offer.id = opt.offerId and offer.ticketProviderCode = opt.selection.providerCode
           and offer.ticketProviderCode <> :ht and offer.published = true
+          and opt.enabled = true and opt.selection.entryAt > :now
           and offer.active = true and offer.blocked = false
+        order by opt.selection.entryAt
         """, ExternalTicketOption.class).setParameter("ht", TicketProvider.HELLOTICKET)
+        .setParameter("now", Instant.now())
         .getResultList();
   }
 
@@ -41,6 +44,16 @@ public class ExternalOfferOptions {
         """).setParameter("available", available).setParameter("offerId", offerId)
         .setParameter("provider", providerCode).setParameter("ht", TicketProvider.HELLOTICKET)
         .executeUpdate();
+  }
+
+  public void recordBatch(List<ExternalTicketOption> candidates, String state, Instant checked) {
+    em.createQuery("""
+        update ExternalTicketOption opt set opt.syncStatus = :status, opt.syncedAt = :checked
+        where opt.id in :ids and opt.enabled = true and opt.selection.entryAt > :now
+          and opt.selection.providerCode = :provider
+        """).setParameter("status",state).setParameter("checked",checked).setParameter("now",Instant.now())
+        .setParameter("ids",candidates.stream().map(opt -> opt.id).toList())
+        .setParameter("provider",candidates.getFirst().selection.providerCode).executeUpdate();
   }
 
   public void recordSync(ExternalTicketOption candidate, String state) {

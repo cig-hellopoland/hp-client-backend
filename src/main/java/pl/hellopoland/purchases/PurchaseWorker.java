@@ -1,5 +1,7 @@
 package pl.hellopoland.purchases;
 
+import jakarta.annotation.security.DeclareRoles;
+import jakarta.annotation.security.RunAs;
 import jakarta.ejb.*;
 import jakarta.inject.Inject;
 import pl.hellopoland.bo.TicketProvider;
@@ -9,26 +11,39 @@ import pl.hellopoland.service.ServiceSuperclass;
 import pl.hellopoland.tpay.TPayClient;
 
 import java.math.BigDecimal;
-import java.time.Duration;
+import java.time.Instant;
+import java.util.HashMap;
 
 @Singleton
+@DeclareRoles(PurchaseWorker.ROLE)
+@RunAs(PurchaseWorker.ROLE)
 @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
 public class PurchaseWorker extends ServiceSuperclass {
+  static final String ROLE = "purchase_worker";
+  private static final System.Logger LOG = System.getLogger(PurchaseWorker.class.getName());
+
   @Inject PurchaseTransactions transactions;
   @Inject ExternalCheckoutTransactions external;
   @Inject OrderService orders;
   @Inject TPayClient payments;
 
-  @Schedule(second = "*/10", minute = "*", hour = "*", persistent = false)
+  @Schedule(second = "*/2", minute = "*", hour = "*", persistent = false)
   public void run() {
     for (var id : transactions.due()) {
       var work = transactions.claim(id);
       if (work == null) continue;
+      long started = System.nanoTime();
+      long orderId = work.parts().isEmpty() ? 0 : work.parts().getFirst().orderId();
       try { process(work); }
       catch (RuntimeException failure) {
-        transactions.review(work, "FAILED_" + work.state());
-        System.getLogger(getClass().getName()).log(System.Logger.Level.WARNING,
-            "Shared purchase {0}: {1} ({2})", id, work.state(), failure.getClass().getSimpleName());
+        String reason = failure instanceof TPayClient.OAuthFailure && "OPEN_PAYMENT".equals(work.state())
+            ? "TPAY_OAUTH_FAILED" : "FAILED_" + work.state();
+        transactions.review(work, reason);
+        LOG.log(System.Logger.Level.WARNING, "checkout order=" + orderId + " review=" + reason
+            + " error=" + failure.getClass().getSimpleName());
+      } finally {
+        LOG.log(System.Logger.Level.INFO, "checkout order=" + orderId + " phase=" + work.state()
+            + " elapsedMs=" + (System.nanoTime() - started) / 1_000_000);
       }
     }
   }
@@ -48,18 +63,23 @@ public class PurchaseWorker extends ServiceSuperclass {
     } else if (work.state().equals("OPEN_PAYMENT")) {
       boolean trial = work.parts().stream().anyMatch(p -> "sandbox".equals(p.environment()));
       if (trial && !payments.usesSandbox()) throw new IllegalStateException("Sandbox payment required");
+      var checked = new HashMap<Long, Instant>();
       for (var part : work.parts()) {
         if (!TicketProvider.HELLOTICKET.equals(part.provider())) {
-          var expiry = external.recheckPurchaseReservation(part.orderId());
-          if (expiry.isBefore(work.paymentDeadline().plus(Duration.ofMinutes(
-              PurchaseTransactions.minutes("shared.checkout.marginMinutes", 10)))))
-            throw new IllegalStateException("Reservation window changed");
+          long started = System.nanoTime();
+          try {
+            checked.put(part.orderId(), external.recheckPurchaseReservation(part.orderId()));
+          } finally {
+            LOG.log(System.Logger.Level.INFO, "checkout order=" + part.orderId()
+                + " phase=RECHECK elapsedMs=" + (System.nanoTime() - started) / 1_000_000);
+          }
         }
       }
-      var opening = transactions.beginPayment(work); // Commit before a non-idempotent remote request.
+      var opening = transactions.beginPayment(work, checked); // Commit before a non-idempotent remote request.
+      if (opening == null) return;
       var base = properties.getProperty("base.url");
       if (base == null || !base.startsWith("https://")) throw new IllegalStateException("Invalid callback base URL");
-      var payment = payments.createTransaction("Zakup HP " + work.id(), work.id().toString(),
+      var payment = payments.createPurchaseTransaction("Zakup HP " + work.id(), work.id().toString(),
           base.replaceAll("/+$", "") + "/market/purchases/" + work.id() + "/ackPayment",
           BigDecimal.valueOf(work.totalMinor(), 2), work.details().getEmail(),
           work.details().getFirstName() + " " + work.details().getLastName(),

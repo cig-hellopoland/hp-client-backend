@@ -114,9 +114,21 @@ class DiagnosticTest(unittest.TestCase):
         self.assertNotIn('runtime-fixture-client-8646', java[0][1])
         self.assertNotIn('runtime-fixture-secret-4935', java[0][1])
         self.assertNotIn('runtime-fixture-', result)
-        self.assertIn('mktemp', java[0][0][-1])
-        self.assertIn('trap', java[0][0][-1])
-        self.assertNotIn('/dev/stdin', java[0][0][-1])
+        self.assertEqual('--both', java[0][0][-1])
+        self.assertIn('mktemp', java[0][0][-3])
+        self.assertIn('trap', java[0][0][-3])
+        self.assertNotIn('/dev/stdin', java[0][0][-3])
+
+    def test_support_uses_only_basic_and_omits_raw_body(self):
+        config = 'tpay.apiUrl=https://openapi.sandbox.tpay.com\ntpay.clientId=private-id\ntpay.clientSecret=private-key\n'
+        result = 'private-body\nOAUTH_BASIC: HTTP=403 CF_RAY=0123456789abcdef-WAW IP_IN_PAGE=192.0.2.9\n'
+        output = io.StringIO()
+        with patch.object(DIAGNOSTIC, 'run', side_effect=['',json.dumps(IDENTITY),config,result]) as run:
+            with contextlib.redirect_stdout(output):
+                DIAGNOSTIC.main(['--probe-support'])
+        self.assertEqual(run.call_args.args[0][-1], '--basic')
+        self.assertIn('CF_RAY=0123456789abcdef-WAW', output.getvalue())
+        self.assertNotIn('private-', output.getvalue())
 
     def test_java_failure_has_specific_reason_and_no_raw_private_output(self):
         failed = subprocess.CompletedProcess(['docker'], 1, '', 'error: invalid source release: 21 private-token')

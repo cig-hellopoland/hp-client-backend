@@ -125,6 +125,9 @@ public class ExternalOfferDrafts {
     }
     option.retailPriceMinor = priceMinor;
     option.enabled = enabled;
+    // A manual edit takes precedence over later bulk activation.
+    option.periodImportId = null;
+    option.periodRule = null;
     option.syncStatus = null;
     option.syncedAt = null;
     return variantView(offer, option);

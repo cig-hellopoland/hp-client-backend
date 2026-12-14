@@ -16,6 +16,8 @@ import java.util.stream.Collectors;
 
 public class SightEventPagedCollectionConfig extends PagedCollectionConfig<SightEvent> {
 
+  private static final Long RECOMMENDED_CATEGORY_ID = 10L;
+
   public SightEventPagedCollectionConfig() {
       this.setOrderColumn("e.id");
   }
@@ -148,8 +150,21 @@ public class SightEventPagedCollectionConfig extends PagedCollectionConfig<Sight
   }
 
   public void setCategoriesIds(List<Long> categoriesIds) {
-    if (categoriesIds != null && !categoriesIds.isEmpty()) {
-      addCondition("categoryIds", categoriesIds,
+    if (categoriesIds == null || categoriesIds.isEmpty()) {
+      return;
+    }
+
+    List<Long> regularCategoryIds = categoriesIds;
+    if (categoriesIds.contains(RECOMMENDED_CATEGORY_ID)) {
+      addCondition("recommendedCategoryId", RECOMMENDED_CATEGORY_ID,
+          "e.id in (select sightEvent.id from SightEventCategory where category.id = :recommendedCategoryId)");
+      regularCategoryIds = categoriesIds.stream()
+          .filter(categoryId -> !RECOMMENDED_CATEGORY_ID.equals(categoryId))
+          .toList();
+    }
+
+    if (!regularCategoryIds.isEmpty()) {
+      addCondition("categoryIds", regularCategoryIds,
           "e.id in (select sightEvent.id from SightEventCategory where category.id in (:categoryIds))");
     }
   }

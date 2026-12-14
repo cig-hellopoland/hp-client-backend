@@ -628,6 +628,10 @@ public class OrderService extends ServiceSuperclass {
     return tQuery.getResultList();
   }
 
+  public boolean isExternalTicketOrder(String hash) {
+    return findByHash(hash).usesExternalTicketProvider();
+  }
+
   public EmailSendingReportDTO sendTicketCopy(String hash) {
     var order = findByHash(hash);
     EmailSendingReportDTO report = sendTicketsCopyByExternalAPI(order, null);

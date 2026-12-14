@@ -92,7 +92,8 @@ public class PurchaseTest {
     db.root.nextCheckAt = Instant.now().minusSeconds(1);
     var work = db.tx.claim(db.root.id);
     assertEquals(0, work.lease().getNano() % 1000);
-    var opening = db.tx.beginPayment(work); assertEquals("OPENING_PAYMENT", db.root.state);
+    var expiry = Instant.now().plusSeconds(2400);
+    var opening = db.tx.beginPayment(work, Map.of(2L,expiry,3L,expiry)); assertEquals("OPENING_PAYMENT", db.root.state);
     var response = new TransactionCreated(); response.transactionId = "one";
     response.title = "statement"; response.transactionPaymentUrl = "https://payment.example.test/one";
     db.tx.paymentOpened(opening, response);
@@ -168,12 +169,15 @@ public class PurchaseTest {
       @Override public Instant recheckPurchaseReservation(long id) { operations.add("check"+id); return Instant.now().plusSeconds(2400); }
     };
     worker.transactions = new PurchaseTransactions() {
-      @Override public Work beginPayment(Work current) { operations.add("commit-intent"); return current; }
+      @Override public Work beginPayment(Work current, Map<Long,Instant> checked) {
+        assertEquals(Set.of(2L,3L),checked.keySet());
+        operations.add("commit-intent"); return current;
+      }
       @Override public void paymentOpened(Work current,TransactionCreated response) { operations.add("record-payment"); }
     };
     worker.payments = new TPayClient() {
       @Override public boolean usesSandbox() { return true; }
-      @Override public TransactionCreated createTransaction(String description,String hash,String ack,java.math.BigDecimal amount,String email,String name,boolean widget) {
+      @Override public TransactionCreated createPurchaseTransaction(String description,String hash,String ack,java.math.BigDecimal amount,String email,String name,boolean widget) {
         operations.add("TPAY"); assertEquals("31.00",amount.toPlainString());
         assertTrue(ack.endsWith("/market/purchases/"+work.id()+"/ackPayment"));
         return new TransactionCreated();
@@ -181,6 +185,71 @@ public class PurchaseTest {
     };
     worker.process(work);
     assertEquals(List.of("check2","check3","commit-intent","TPAY","record-payment"), operations);
+  }
+
+  @Test public void shortBiledoReservationCanReachOnePaymentAndFulfilTheMixedCart() {
+    var db = new Fixture();
+    db.root.state = "PREPARING"; db.root.paymentDeadline = null;
+    var expires = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).plusSeconds(600);
+    db.parts.get(1).expiresAt = expires;
+    db.tx.advance(db.tx.claim(db.root.id));
+    assertEquals("OPEN_PAYMENT", db.root.state);
+    assertTrue(db.root.nextCheckAt.isBefore(Instant.now().plusSeconds(2)));
+    assertEquals(expires.minusSeconds(180), db.root.paymentDeadline);
+    db.root.nextCheckAt = Instant.now().minusSeconds(1);
+    var worker = new PurchaseWorker();
+    worker.transactions = db.tx;
+    worker.external = new ExternalCheckoutTransactions() {
+      @Override public Instant recheckPurchaseReservation(long id) {
+        return id == 2 ? expires.minusSeconds(45) : expires.plusSeconds(1800);
+      }
+    };
+    var calls = new ArrayList<String>();
+    worker.payments = new TPayClient() {
+      @Override public boolean usesSandbox() { return true; }
+      @Override public TransactionCreated createPurchaseTransaction(String description, String hash, String ack,
+          java.math.BigDecimal amount, String email, String name, boolean widget) {
+        assertEquals("OPENING_PAYMENT",db.root.state);
+        assertEquals(expires.minusSeconds(225), db.root.paymentDeadline);
+        calls.add(hash);
+        var result = new TransactionCreated();
+        result.transactionId = "test"; result.title = "statement";
+        result.transactionPaymentUrl = "https://payment.example.test/test";
+        return result;
+      }
+    };
+    worker.process(db.tx.claim(db.root.id));
+    assertEquals(List.of(db.root.id.toString()), calls);
+    assertEquals("WAITING_PAYMENT", db.root.state);
+    assertEquals(db.root.paymentDeadline, db.root.nextCheckAt);
+    assertEquals("https://payment.example.test/test", db.tx.status(db.root.id.toString()).redirectUrl());
+    assertTrue(db.tx.notification(db.root.id.toString(), true, db.callback("31.00","31.00")));
+    assertEquals("FULFILLING", db.root.state);
+    assertEquals(2, db.notifications);
+  }
+
+  @Test public void disappearingTimeBeforeOpeningDoesNotCallTPay() {
+    var db = new Fixture(); db.root.state = "OPEN_PAYMENT";
+    var worker = new PurchaseWorker();
+    worker.transactions = db.tx;
+    worker.external = new ExternalCheckoutTransactions() {
+      @Override public Instant recheckPurchaseReservation(long id) {
+        return Instant.now().plusSeconds(id == 2 ? 359 : 2400);
+      }
+    };
+    worker.payments = new TPayClient() {
+      @Override public boolean usesSandbox() { return true; }
+      @Override public TransactionCreated createPurchaseTransaction(String description, String hash, String ack,
+          java.math.BigDecimal amount, String email, String name, boolean widget) {
+        throw new AssertionError("Tpay must not be called");
+      }
+    };
+    worker.process(db.tx.claim(db.root.id));
+    assertFalse(db.root.processing);
+    assertEquals("REVIEW",db.root.state);
+    assertEquals("RESERVATION_WINDOW_TOO_SHORT",db.root.reviewReason);
+    assertNull(db.root.paymentDeadline);
+    assertNull(db.tx.status(db.root.id.toString()).redirectUrl());
   }
 
   private static OrderDetails details() {
@@ -225,7 +294,7 @@ public class PurchaseTest {
         }
         @Override public PurchasePartView purchasePart(long id) {
           return new PurchasePartView(orders.get(id).getTicketProviderCode(),"sandbox",externalState,
-              parts.get((int)id-1).totalMinor,Instant.now().plusSeconds(2400),null);
+              parts.get((int)id-1).totalMinor,parts.get((int)id-1).expiresAt,null);
         }
       };
     }
